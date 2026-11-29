@@ -20,3 +20,12 @@ void import('./lib/nativePlugins.ts').then(async ({ isAndroidApp }) => {
   console.log('[VelvoraDiag] biometric', JSON.stringify(await getBiometricStatus()));
   console.log('[VelvoraDiag] bluetooth', typeof (navigator as Navigator & { bluetooth?: unknown }).bluetooth);
 });
+
+// Keep the focused text field visible above the on-screen keyboard (Android app)
+document.addEventListener('focusin', (ev) => {
+  const el = ev.target as HTMLElement | null;
+  if (!el || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+  window.setTimeout(() => {
+    if (document.activeElement === el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, 350);
+});
