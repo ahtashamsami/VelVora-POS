@@ -21,11 +21,15 @@ void import('./lib/nativePlugins.ts').then(async ({ isAndroidApp }) => {
   console.log('[VelvoraDiag] bluetooth', typeof (navigator as Navigator & { bluetooth?: unknown }).bluetooth);
 });
 
-// Keep the focused text field visible above the on-screen keyboard (Android app)
-document.addEventListener('focusin', (ev) => {
-  const el = ev.target as HTMLElement | null;
+// Keep the focused text field visible above the on-screen keyboard (Android app).
+// The app area shrinks a moment after the keyboard opens, so re-check on resize too.
+function revealFocusedField(): void {
+  const el = document.activeElement as HTMLElement | null;
   if (!el || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
-  window.setTimeout(() => {
-    if (document.activeElement === el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, 350);
-});
+  const rect = el.getBoundingClientRect();
+  if (rect.top < 60 || rect.bottom > window.innerHeight - 20) {
+    el.scrollIntoView({ block: 'center' });
+  }
+}
+document.addEventListener('focusin', () => window.setTimeout(revealFocusedField, 350));
+window.addEventListener('resize', () => window.setTimeout(revealFocusedField, 50));
