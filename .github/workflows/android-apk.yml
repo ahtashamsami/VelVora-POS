@@ -46,6 +46,9 @@ jobs:
 
       - name: Build debug APK
         run: |
+          # Same signing key on every build, so a new APK installs as an update
+          # (keeps the app's saved offline bills, login and printer settings).
+          mkdir -p ~/.android && cp android-signing/debug.keystore ~/.android/debug.keystore
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
