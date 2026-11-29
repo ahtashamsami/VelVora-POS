@@ -2,12 +2,19 @@
   "appId": "com.velvora.pos",
   "appName": "VelVora POS",
   "webDir": "dist",
+  "backgroundColor": "#FFFFFF",
   "android": {
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "adjustMarginsForEdgeToEdge": "force"
   },
   "plugins": {
     "CapacitorHttp": {
       "enabled": true
+    },
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "LIGHT",
+      "backgroundColor": "#FFFFFF"
     }
   }
 }
