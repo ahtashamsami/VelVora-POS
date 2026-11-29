@@ -19,7 +19,12 @@ fi
 
 adb install -r VelVora-POS.apk
 adb shell am start -n com.velvora.pos/.MainActivity
-sleep 45
+sleep 30
+# Emulator's Play services sometimes restarts and takes the app down: open it again if so
+if ! adb shell pidof com.velvora.pos >/dev/null; then
+  adb shell am start -n com.velvora.pos/.MainActivity
+  sleep 25
+fi
 adb exec-out screencap -p > screen-upgraded.png
 cp screen-upgraded.png screen.png
 
