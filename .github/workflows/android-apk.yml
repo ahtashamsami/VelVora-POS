@@ -30,7 +30,6 @@ jobs:
       - name: Install dependencies
         run: |
           npm install --no-audit --no-fund --legacy-peer-deps
-          npm install --no-save --no-audit --no-fund --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/status-bar@7
 
       - name: Build web app
         run: npm run build
@@ -39,7 +38,11 @@ jobs:
         run: |
           rm -rf android
           npx cap add android
+          # App icon from the PWA logo (non-fatal if the tool has a problem)
+          mkdir -p assets && cp public/pwa-512x512.png assets/icon-only.png
+          npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#FFFFFF' --iconBackgroundColorDark '#FFFFFF' || echo "icon generation skipped"
           npx cap sync android
+          npx cap ls android
 
       - name: Build debug APK
         run: |

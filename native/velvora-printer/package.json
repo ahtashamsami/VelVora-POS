@@ -1,0 +1,14 @@
+{
+  "name": "velvora-printer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Native Bluetooth (Classic SPP) thermal printer bridge for the VelVora POS Android app",
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=7"
+  }
+}
