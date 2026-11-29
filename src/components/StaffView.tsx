@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.ts';
+import { generateSalarySlipPdf } from '../lib/pdfReport.ts';
 import {
   ALL_PAGE_PERMISSIONS,
   MANAGER_DEFAULT_PERMISSIONS,
@@ -543,7 +544,7 @@ export function StaffView({
 
       if (releaseAutoPdf) {
         try {
-          await (await import('../lib/pdfReport.ts')).generateSalarySlipPdf(createdRecord, settings);
+          await generateSalarySlipPdf(createdRecord, settings);
         } catch {
           onNotify('Salary released, but PDF download failed. You can retry from the table.', 'error');
         }
@@ -558,7 +559,7 @@ export function StaffView({
   async function handleDownloadSlipPdf(record: SalaryRecord) {
     setPdfBusyId(record.id);
     try {
-      await (await import('../lib/pdfReport.ts')).generateSalarySlipPdf(record, settings);
+      await generateSalarySlipPdf(record, settings);
     } catch {
       onNotify('Failed to generate Salary Slip PDF.', 'error');
     } finally {
