@@ -1,5 +1,6 @@
 import { VELVORA_LOGO_PATH } from '../types/pos.ts';
 import type { PaperWidth, ReceiptPayload } from '../types/pos.ts';
+import { isNativeSppBluetooth } from './nativeBluetoothShim.ts';
 
 export interface DevicePrinterConfig {
   paperWidthOverride: PaperWidth | 'store-default';
@@ -1434,10 +1435,16 @@ export async function printViaBluetooth(
   });
 
   const startedAt = performance.now();
+  // Android app prints over Bluetooth Classic (SPP), which takes large writes in one go.
+  const nativeSpp = isNativeSppBluetooth();
   try {
-    await writeChunkedToBle(characteristic, escposBytes, config.bleChunkSize || 100);
+    await writeChunkedToBle(
+      characteristic,
+      escposBytes,
+      nativeSpp ? 4096 : config.bleChunkSize || 100
+    );
   } catch (err) {
-    if ((config.bleChunkSize || 100) > 20) {
+    if (!nativeSpp && (config.bleChunkSize || 100) > 20) {
       await writeChunkedToBle(characteristic, escposBytes, 20);
       saveDevicePrinterConfig({ bleChunkSize: 20 });
       updateBleState({ bleChunkSize: 20 });

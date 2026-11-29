@@ -3,6 +3,66 @@ const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 let memoryToken: string | null = null;
 let unauthorizedHandler: (() => void) | null = null;
 
+// Login details kept in memory only (never stored) so an expired session can be
+// renewed silently — needed after an offline login when internet comes back.
+let reloginCredentials: { username: string; password: string } | null = null;
+let tokenRefreshedHandler: ((token: string) => void) | null = null;
+
+export function setReloginCredentials(
+  creds: { username: string; password: string } | null
+): void {
+  reloginCredentials = creds;
+}
+
+/** Password of the signed-in user (memory only), used to replay queued offline deletes. */
+export function getSessionPassword(): string | null {
+  return reloginCredentials?.password ?? null;
+}
+
+export function setTokenRefreshedHandler(handler: ((token: string) => void) | null): void {
+  tokenRefreshedHandler = handler;
+}
+
+// Server reachability (drives the green / red online dot)
+let serverReachable: boolean =
+  typeof navigator !== 'undefined' ? navigator.onLine : true;
+const reachabilityListeners = new Set<(online: boolean) => void>();
+
+function setServerReachable(online: boolean): void {
+  if (serverReachable === online) return;
+  serverReachable = online;
+  reachabilityListeners.forEach((l) => l(online));
+}
+
+export function isServerReachable(): boolean {
+  return serverReachable;
+}
+
+export function subscribeServerReachable(listener: (online: boolean) => void): () => void {
+  reachabilityListeners.add(listener);
+  return () => {
+    reachabilityListeners.delete(listener);
+  };
+}
+
+/** Quick check whether the POS server can be reached right now. */
+export async function pingServer(): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    setServerReachable(false);
+    return false;
+  }
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    const res = await fetch(buildApiUrl('/api/auth/status'), { signal: controller.signal });
+    clearTimeout(timer);
+    setServerReachable(res.ok || res.status < 500);
+  } catch {
+    setServerReachable(false);
+  }
+  return serverReachable;
+}
+
 export function setAuthToken(token: string | null): void {
   memoryToken = token;
 }
@@ -48,14 +108,35 @@ export function isNetworkOfflineError(err: unknown): boolean {
   return false;
 }
 
+async function renewSession(): Promise<boolean> {
+  if (!reloginCredentials) return false;
+  try {
+    const res = await fetch(buildApiUrl('/api/auth/login'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(reloginCredentials),
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { token?: string };
+    if (!data.token) return false;
+    memoryToken = data.token;
+    tokenRefreshedHandler?.(data.token);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function apiRequest<T>(
   path: string,
   options: {
     method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     body?: unknown;
-  } = {}
+  } = {},
+  retried = false
 ): Promise<T> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    setServerReachable(false);
     throw new OfflineNetworkError();
   }
 
@@ -76,10 +157,12 @@ export async function apiRequest<T>(
     });
   } catch (err) {
     if (isNetworkOfflineError(err)) {
+      setServerReachable(false);
       throw new OfflineNetworkError();
     }
     throw err;
   }
+  setServerReachable(true);
 
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
@@ -96,6 +179,9 @@ export async function apiRequest<T>(
       !path.startsWith('/api/auth/setup') &&
       !path.startsWith('/api/auth/switch')
     ) {
+      if (!retried && (await renewSession())) {
+        return apiRequest<T>(path, options, true);
+      }
       memoryToken = null;
       unauthorizedHandler?.();
       throw new ApiHttpError('Your session expired. Please sign in again.', 401);

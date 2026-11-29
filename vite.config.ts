@@ -11,6 +11,9 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
+        // Android app (Capacitor) build: no service worker, it would serve stale screens
+        // after an APK update. Without sw.js, old installs also drop their worker.
+        disable: process.env.CAPACITOR_BUILD === '1',
         registerType: 'autoUpdate',
         includeAssets: [
           'assets/aistudio/velvora-mark_82803823.svg',

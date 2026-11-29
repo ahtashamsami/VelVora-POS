@@ -1,6 +1,30 @@
-import React, { useRef, useState } from 'react';
-import { AlertCircle, Eye, EyeOff, KeyRound, Lock, ShieldCheck, User } from 'lucide-react';
-import { apiRequest, setAuthToken } from '../lib/api.ts';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Eye,
+  EyeOff,
+  Fingerprint,
+  KeyRound,
+  Lock,
+  ShieldCheck,
+  User,
+} from 'lucide-react';
+import {
+  ApiHttpError,
+  apiRequest,
+  isNetworkOfflineError,
+  setAuthToken,
+  setReloginCredentials,
+} from '../lib/api.ts';
+import { APP_BUILD, isAndroidApp } from '../lib/nativePlugins.ts';
+import { hasOfflineLoginFor, rememberOfflineLogin, tryOfflineLogin } from '../lib/offlineSession.ts';
+import {
+  clearBiometricLogin,
+  getBiometricStatus,
+  isBiometricCancel,
+  saveBiometricLogin,
+  unlockBiometricLogin,
+} from '../lib/biometricLogin.ts';
 import { VELVORA_LOGO_PATH } from '../types/pos.ts';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 import type { AuthUser } from '../types/pos.ts';
@@ -37,6 +61,120 @@ export function AuthScreen({
   const [error, setError] = useState<string | null>(null);
 
   const showPinGate = needsSetup && !pinVerified;
+
+  // Fingerprint / face login (Android app only)
+  const [bioSavedUser, setBioSavedUser] = useState<string | null>(null);
+  const [bioOffer, setBioOffer] = useState<{
+    user: AuthUser;
+    username: string;
+    password: string;
+  } | null>(null);
+  const bioAutoTriedRef = useRef(false);
+
+  useEffect(() => {
+    if (needsSetup) return;
+    let cancelled = false;
+    void getBiometricStatus().then((st) => {
+      if (cancelled) return;
+      if (st.hasSaved && st.enrolled) {
+        setBioSavedUser(st.username);
+        if (st.username) setUsername(st.username);
+        if (!bioAutoTriedRef.current) {
+          bioAutoTriedRef.current = true;
+          void handleBiometricLogin();
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsSetup]);
+
+  async function handleBiometricLogin() {
+    setError(null);
+    let creds: { username: string; password: string };
+    try {
+      creds = await unlockBiometricLogin();
+    } catch (err) {
+      if (!isBiometricCancel(err)) {
+        setError(err instanceof Error ? err.message : 'Fingerprint login failed.');
+        const st = await getBiometricStatus();
+        if (!st.hasSaved) setBioSavedUser(null);
+      }
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const user = await loginOnlineOrOffline(creds.username, creds.password);
+      onAuthenticated(user);
+    } catch (err) {
+      if (err instanceof ApiHttpError && (err.status === 401 || err.status === 403 || err.status === 400)) {
+        // Password was changed or account removed: forget the saved fingerprint login
+        await clearBiometricLogin();
+        setBioSavedUser(null);
+        setError('Saved login no longer works (password may have changed). Please sign in with your password.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Unable to sign in.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  /**
+   * Signs in against the server; with no internet, falls back to the offline copy
+   * saved at the last online login on this phone.
+   */
+  async function loginOnlineOrOffline(user: string, pass: string): Promise<AuthUser> {
+    try {
+      const res = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/login', {
+        method: 'POST',
+        body: { username: user, password: pass },
+      });
+      setAuthToken(res.token);
+      setReloginCredentials({ username: user, password: pass });
+      await rememberOfflineLogin(user, pass, res.user, res.token);
+      return res.user;
+    } catch (err) {
+      if (!isNetworkOfflineError(err)) throw err;
+      const offline = await tryOfflineLogin(user, pass);
+      if (offline) {
+        setAuthToken(offline.token);
+        setReloginCredentials({ username: user, password: pass });
+        return offline.user;
+      }
+      throw new Error(
+        hasOfflineLoginFor(user)
+          ? 'No internet, and the password does not match the one saved on this phone.'
+          : 'No internet. Offline login works only after you have signed in once with internet on this phone.'
+      );
+    }
+  }
+
+  async function finishBiometricOffer(enable: boolean) {
+    const offer = bioOffer;
+    if (!offer) return;
+    if (enable) {
+      try {
+        await saveBiometricLogin(offer.username, offer.password);
+      } catch (err) {
+        if (!isBiometricCancel(err)) {
+          setError(err instanceof Error ? err.message : 'Could not turn on fingerprint login.');
+          return;
+        }
+      }
+    }
+    setBioOffer(null);
+    onAuthenticated(offer.user);
+  }
+
+  async function forgetBiometricLogin() {
+    await clearBiometricLogin();
+    setBioSavedUser(null);
+    setUsername('');
+  }
 
   function closeInvalidPinPopup() {
     setInvalidPinPopupOpen(false);
@@ -81,16 +219,27 @@ export function AuthScreen({
 
     setLoading(true);
     try {
-      const endpoint = needsSetup ? '/api/auth/setup' : '/api/auth/login';
-      const body = needsSetup
-        ? { username, displayName, password, setupPin: setupPin.trim() }
-        : { username, password };
+      let loggedIn: AuthUser;
+      if (needsSetup) {
+        const res = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/setup', {
+          method: 'POST',
+          body: { username, displayName, password, setupPin: setupPin.trim() },
+        });
+        setAuthToken(res.token);
+        setReloginCredentials({ username, password });
+        await rememberOfflineLogin(username, password, res.user, res.token);
+        loggedIn = res.user;
+      } else {
+        loggedIn = await loginOnlineOrOffline(username, password);
+      }
+      const res = { user: loggedIn };
 
-      const res = await apiRequest<{ token: string; user: AuthUser }>(endpoint, {
-        method: 'POST',
-        body,
-      });
-      setAuthToken(res.token);
+      // Offer fingerprint / face login once (Android app, phone has a fingerprint/face set up)
+      const bio = await getBiometricStatus();
+      if (bio.enrolled && !(bio.hasSaved && bio.username === username)) {
+        setBioOffer({ user: res.user, username, password });
+        return;
+      }
       onAuthenticated(res.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in.');
@@ -183,6 +332,30 @@ export function AuthScreen({
               </button>
             </form>
           ) : (
+            <>
+            {!needsSetup && bioSavedUser && (
+              <div className="mb-5">
+                <button
+                  type="button"
+                  onClick={() => void handleBiometricLogin()}
+                  disabled={loading}
+                  className="w-full h-14 rounded-xl bg-[#6B1E33] hover:bg-[#541627] active:scale-[0.99] text-white text-sm font-semibold transition-all disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2.5"
+                >
+                  <Fingerprint className="w-6 h-6" />
+                  {loading ? 'Signing In...' : `Login with fingerprint / face (${bioSavedUser})`}
+                </button>
+                <div className="flex items-center justify-between mt-2 text-xs text-[#6E5A56]">
+                  <span>Or sign in with password below</span>
+                  <button
+                    type="button"
+                    onClick={() => void forgetBiometricLogin()}
+                    className="underline hover:text-[#2B1D1B] cursor-pointer"
+                  >
+                    Turn off fingerprint login
+                  </button>
+                </div>
+              </div>
+            )}
             <form onSubmit={handleSubmit} className="space-y-4">
               {needsSetup && (
                 <div>
@@ -280,6 +453,7 @@ export function AuthScreen({
                     : 'Sign In to VelVora POS'}
               </button>
             </form>
+            </>
           )}
 
           <div className="mt-3 empty:hidden">
@@ -290,7 +464,46 @@ export function AuthScreen({
 
       <footer className="text-center text-xs text-[#6E5A56] pt-6">
         {storeInfo.storeName} Point of Sale
+        {isAndroidApp() && <div className="mt-1 text-[11px] opacity-70">Android app · build {APP_BUILD}</div>}
       </footer>
+
+      {bioOffer && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bio-offer-title"
+          className="fixed inset-0 z-50 bg-[#2B1D1B]/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm bg-white border border-[#E9DFD9] rounded-2xl p-6 text-center shadow-xl">
+            <div className="w-12 h-12 rounded-xl bg-[#FAF7F4] border border-[#E9DFD9] flex items-center justify-center mx-auto mb-4">
+              <Fingerprint className="w-7 h-7 text-[#6B1E33]" />
+            </div>
+            <h3 id="bio-offer-title" className="font-display text-2xl font-semibold text-[#2B1D1B]">
+              Fingerprint / Face login
+            </h3>
+            <p className="text-sm text-[#6E5A56] mt-2">
+              Next time, sign in as <span className="font-semibold text-[#2B1D1B]">{bioOffer.username}</span> with
+              your fingerprint or face instead of typing the password?
+            </p>
+            {error && <p className="text-xs text-[#B91C1C] mt-2">{error}</p>}
+            <button
+              type="button"
+              autoFocus
+              onClick={() => void finishBiometricOffer(true)}
+              className="mt-5 w-full h-11 rounded-lg bg-[#6B1E33] hover:bg-[#541627] text-white text-sm font-semibold transition-colors cursor-pointer"
+            >
+              Yes, turn it on
+            </button>
+            <button
+              type="button"
+              onClick={() => void finishBiometricOffer(false)}
+              className="mt-2 w-full h-11 rounded-lg border border-[#E9DFD9] text-[#2B1D1B] text-sm font-medium cursor-pointer"
+            >
+              Not now
+            </button>
+          </div>
+        </div>
+      )}
 
       {invalidPinPopupOpen && (
         <div

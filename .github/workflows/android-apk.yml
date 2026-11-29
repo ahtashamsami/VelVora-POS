@@ -1,0 +1,132 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'claude/**'
+      - 'apk/**'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VITE_API_URL: https://pos.velvoraintimates.com
+      VITE_APP_BUILD: ${{ github.run_number }}
+      CAPACITOR_BUILD: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: |
+          npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Create Android project
+        run: |
+          rm -rf android
+          npx cap add android
+          # Our MainActivity (clears stale cached screens after an app update)
+          cp native/android-overrides/MainActivity.java android/app/src/main/java/com/velvora/pos/MainActivity.java
+          # Every build gets a higher version number, so phones treat it as a real update
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
+          # Sign EVERY build with the same key (android-signing/debug.keystore). Without this
+          # each CI run used a new random key and phones refused to install the update.
+          cat >> android/app/build.gradle <<EOF
+
+          android {
+              signingConfigs {
+                  debug {
+                      storeFile file("$GITHUB_WORKSPACE/android-signing/debug.keystore")
+                      storePassword "android"
+                      keyAlias "androiddebugkey"
+                      keyPassword "android"
+                  }
+              }
+              buildTypes {
+                  debug { signingConfig signingConfigs.debug }
+              }
+          }
+          EOF
+          # App icon from the PWA logo (non-fatal if the tool has a problem)
+          mkdir -p assets && cp public/pwa-512x512.png assets/icon-only.png
+          npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#FFFFFF' --iconBackgroundColorDark '#FFFFFF' || echo "icon generation skipped"
+          npx cap sync android
+          npx cap ls android
+
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/VelVora-POS.apk"
+          # Fail the build if the APK is not signed with our fixed key
+          keytool -printcert -jarfile "$GITHUB_WORKSPACE/VelVora-POS.apk" | grep -q "13:2A:C7:C7:31:AE:D0:68:D9:5B:37:28:5F:04:3D:09:86:04:7E:C2:E3:FD:42:C0:9D:02:AC:ED:D9:02:DC:AC"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VelVora-POS-apk
+          path: VelVora-POS.apk
+
+      - name: Publish APK as a download link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="apk-build-${{ github.run_number }}"
+          gh release create "$TAG" VelVora-POS.apk \
+            --target "${{ github.sha }}" \
+            --prerelease \
+            --title "VelVora POS APK (test build ${{ github.run_number }})" \
+            --notes "Debug APK for testing. Connects to https://pos.velvoraintimates.com"
+
+  # Opens the fresh APK on an Android emulator and attaches the device log and a
+  # screenshot to the same release, so native features can be checked without a phone.
+  emulator-check:
+    needs: build
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: VelVora-POS-apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run app on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash .github/scripts/emulator-check.sh ${{ github.run_number }}
+
+      - name: Attach log and screenshot to the release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "apk-build-${{ github.run_number }}" diag.txt logcat.txt screen.png screen-keyboard.png screen-old.png screen-upgraded.png \
+            --repo "${{ github.repository }}" --clobber || true

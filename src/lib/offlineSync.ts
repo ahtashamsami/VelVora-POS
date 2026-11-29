@@ -1,4 +1,4 @@
-import { ApiHttpError, apiRequest, isNetworkOfflineError } from './api.ts';
+import { ApiHttpError, apiRequest, getSessionPassword, isNetworkOfflineError } from './api.ts';
 import type {
   Bill,
   BillItem,
@@ -9,12 +9,19 @@ import type {
   PriceTier,
   PrintJob,
   Product,
+  RefundMethod,
+  ReturnItem,
+  ReturnLookupBill,
+  ReturnLookupItem,
+  ReturnRecord,
   StoreSettings,
 } from '../types/pos.ts';
 
 const WORKSPACE_CACHE_KEY = 'velvora_pos_workspace_cache_v1';
 const SYNC_QUEUE_KEY = 'velvora_pos_sync_queue_v1';
 const ID_MAP_KEY = 'velvora_pos_sync_id_map_v1';
+const RETURNS_CACHE_KEY = 'velvora_pos_returns_cache_v1';
+const RETURN_WINDOW_DAYS = 7;
 
 export interface WorkspaceCacheSnapshot {
   settings: StoreSettings;
@@ -123,7 +130,31 @@ type OfflineSyncItem =
       createdAt: string;
       productId: number;
       delta: number;
+    }
+  | {
+      id: string;
+      type: 'delete_product';
+      createdAt: string;
+      productId: number;
+      productName: string;
+    }
+  | {
+      id: string;
+      type: 'create_return';
+      createdAt: string;
+      tempReturnId: number;
+      payload: ReturnCreatePayload;
     };
+
+export interface ReturnCreatePayload {
+  billId: number;
+  items: Array<{ billItemId: number; qty: number }>;
+  refundMethod: RefundMethod;
+  reason: string;
+  restockItems: boolean;
+  autoPrint?: boolean;
+  paperWidth?: PaperWidth;
+}
 
 interface PersistedIdMaps {
   customers: Record<string, number>;
@@ -900,6 +931,34 @@ export async function syncOfflineQueue(): Promise<SyncRunResult> {
             break;
           }
 
+          case 'delete_product': {
+            const targetId = resolveProductId(item.productId);
+            if (targetId && targetId > 0) {
+              const password = getSessionPassword();
+              if (!password) {
+                throw new Error(
+                  `Could not delete "${item.productName}" on the server: please sign in again with your password, then delete it once more.`
+                );
+              }
+              await apiRequest(`/api/products/${targetId}`, {
+                method: 'DELETE',
+                body: { password },
+              });
+            }
+            break;
+          }
+
+          case 'create_return': {
+            const billId = resolveBillId(item.payload.billId);
+            if (billId && billId > 0) {
+              await apiRequest('/api/returns', {
+                method: 'POST',
+                body: { ...item.payload, billId, autoPrint: false },
+              });
+            }
+            break;
+          }
+
           case 'record_bill_print': {
             const targetId = resolveBillId(item.billId);
             if (targetId && targetId > 0) {
@@ -950,4 +1009,289 @@ export async function syncOfflineQueue(): Promise<SyncRunResult> {
     syncingInFlight = false;
     notifySyncListeners();
   }
+}
+
+// ---------------------------------------------------------------------------
+// Product delete (offline-safe)
+// ---------------------------------------------------------------------------
+
+/**
+ * Deletes a product. Without internet the product is removed from this device right away
+ * and deleted on the server at the next sync. `verifyPasswordOffline` must confirm the
+ * password against the copy saved on this phone before we queue it.
+ */
+export async function deleteProductOfflineSafe(
+  product: { id: number; name: string },
+  password: string,
+  verifyPasswordOffline: (password: string) => Promise<boolean>
+): Promise<{ offline: boolean }> {
+  const applyLocal = () => {
+    mutateWorkspaceCache((draft) => {
+      draft.products = draft.products.filter((p) => p.id !== product.id);
+    });
+    if (product.id < 0) {
+      // Never reached the server: just drop its queued create/update entries
+      writeQueue(
+        readQueue().filter(
+          (q) =>
+            !(
+              (q.type === 'create_product' && q.tempProductId === product.id) ||
+              ((q.type === 'update_product' || q.type === 'adjust_product_stock') &&
+                q.productId === product.id)
+            )
+        )
+      );
+      notifySyncListeners();
+      return;
+    }
+    enqueueItem({
+      id: generateQueueId(),
+      type: 'delete_product',
+      createdAt: new Date().toISOString(),
+      productId: product.id,
+      productName: product.name,
+    });
+  };
+
+  if (product.id < 0) {
+    applyLocal();
+    return { offline: true };
+  }
+
+  try {
+    await apiRequest(`/api/products/${product.id}`, {
+      method: 'DELETE',
+      body: { password },
+    });
+    return { offline: false };
+  } catch (err) {
+    if (!isNetworkOfflineError(err)) throw err;
+    if (!(await verifyPasswordOffline(password))) {
+      throw new Error('Incorrect password.');
+    }
+    applyLocal();
+    return { offline: true };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Returns (offline-safe)
+// ---------------------------------------------------------------------------
+
+function readReturnsCache(): ReturnRecord[] {
+  return safeReadStorage<ReturnRecord[]>(RETURNS_CACHE_KEY, []);
+}
+
+function writeReturnsCache(records: ReturnRecord[]): void {
+  safeWriteStorage(RETURNS_CACHE_KEY, records.slice(0, 300));
+}
+
+/** Returns history; falls back to the copy on this device when offline. */
+export async function loadReturnsHistoryOfflineSafe(
+  search = ''
+): Promise<{ returns: ReturnRecord[]; offline: boolean }> {
+  const qs = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
+  const pendingLocal = readReturnsCache().filter((r) => r.id < 0);
+  try {
+    const res = await apiRequest<{ returns: ReturnRecord[] }>(`/api/returns${qs}`);
+    const stillPending = pendingLocal.filter((r) =>
+      readQueue().some((q) => q.type === 'create_return' && q.tempReturnId === r.id)
+    );
+    if (!qs) writeReturnsCache([...stillPending, ...res.returns]);
+    return { returns: [...stillPending, ...res.returns], offline: false };
+  } catch (err) {
+    if (!isNetworkOfflineError(err)) throw err;
+    const q = search.trim().toLowerCase();
+    const all = readReturnsCache();
+    const filtered = q
+      ? all.filter(
+          (r) =>
+            r.returnNumber.toLowerCase().includes(q) ||
+            r.billNumber.toLowerCase().includes(q) ||
+            r.customerName.toLowerCase().includes(q) ||
+            r.items.some((it) => it.sku.toLowerCase().includes(q))
+        )
+      : all;
+    return { returns: filtered, offline: true };
+  }
+}
+
+function parseBillDateMs(iso: string): number {
+  // Server dates may come as "YYYY-MM-DD HH:MM:SS" (UTC) without a zone
+  const normalized = /[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso.replace(' ', 'T')}Z`;
+  const ms = Date.parse(normalized);
+  return Number.isFinite(ms) ? ms : Date.now();
+}
+
+function buildLocalReturnLookup(bill: Bill): ReturnLookupBill {
+  const elapsedMs = Math.max(0, Date.now() - parseBillDateMs(bill.createdAt));
+  const daysSinceSale = Math.floor(elapsedMs / 86400000);
+  const withinReturnWindow = elapsedMs <= RETURN_WINDOW_DAYS * 86400000;
+  const daysRemaining = withinReturnWindow ? Math.max(0, RETURN_WINDOW_DAYS - daysSinceSale) : 0;
+
+  const returned = new Map<number, number>();
+  const queuedTempIds = new Set(
+    readQueue()
+      .filter((q) => q.type === 'create_return')
+      .map((q) => (q as { tempReturnId: number }).tempReturnId)
+  );
+  for (const r of readReturnsCache()) {
+    if (r.billId !== bill.id) continue;
+    if (r.id < 0 && !queuedTempIds.has(r.id)) continue; // already synced, server copy counts
+    for (const it of r.items) {
+      if (it.billItemId) returned.set(it.billItemId, (returned.get(it.billItemId) || 0) + it.qty);
+    }
+  }
+
+  const discountRatio =
+    bill.subTotal > 0 ? Math.min(1, Math.max(0, bill.discount / bill.subTotal)) : 0;
+  let totalReturnableUnits = 0;
+  const items: ReturnLookupItem[] = bill.items.map((item) => {
+    const id = Number(item.id || 0);
+    const alreadyReturnedQty = returned.get(id) || 0;
+    const returnableQty = Math.max(0, item.qty - alreadyReturnedQty);
+    totalReturnableUnits += returnableQty;
+    return {
+      ...item,
+      id,
+      alreadyReturnedQty,
+      returnableQty,
+      effectiveUnitPrice: Number((item.unitPrice * (1 - discountRatio)).toFixed(2)),
+    };
+  });
+
+  return {
+    ...bill,
+    daysSinceSale,
+    daysRemaining,
+    withinReturnWindow,
+    totalReturnableUnits,
+    items,
+  };
+}
+
+/** Find a bill to return; searches the bills saved on this device when offline. */
+export async function lookupReturnBillsOfflineSafe(
+  query: string
+): Promise<{ bills: ReturnLookupBill[]; offline: boolean }> {
+  try {
+    const res = await apiRequest<{ bills: ReturnLookupBill[] }>(
+      `/api/returns/lookup?query=${encodeURIComponent(query)}`
+    );
+    return { bills: res.bills, offline: false };
+  } catch (err) {
+    if (!isNetworkOfflineError(err)) throw err;
+    const q = query.trim().toLowerCase();
+    const cache = loadWorkspaceCache();
+    const bills = (cache?.bills ?? [])
+      .filter(
+        (b) =>
+          b.status === 'completed' &&
+          b.id > 0 &&
+          Array.isArray(b.items) &&
+          (b.billNumber.toLowerCase().includes(q) ||
+            b.items.some(
+              (it) => it.sku.toLowerCase().includes(q) || it.productName.toLowerCase().includes(q)
+            ))
+      )
+      .slice(0, 20)
+      .map(buildLocalReturnLookup);
+    return { bills, offline: true };
+  }
+}
+
+/** Process a return; without internet it is saved on this device and synced later. */
+export async function createReturnOfflineSafe(
+  bill: ReturnLookupBill,
+  payload: ReturnCreatePayload,
+  context: { userId: number; userName: string }
+): Promise<{ returnRecord: ReturnRecord; printJob: PrintJob | null; offline: boolean }> {
+  try {
+    const res = await apiRequest<{ returnRecord: ReturnRecord; printJob: PrintJob | null }>(
+      '/api/returns',
+      { method: 'POST', body: payload }
+    );
+    writeReturnsCache([res.returnRecord, ...readReturnsCache()]);
+    return { ...res, offline: false };
+  } catch (err) {
+    if (!isNetworkOfflineError(err)) throw err;
+  }
+
+  // ---- Offline: apply on this device and queue for sync ----
+  const now = new Date().toISOString();
+  const tempReturnId = generateTempNegativeId();
+  const itemMap = new Map(bill.items.map((it) => [it.id, it]));
+  const items: ReturnItem[] = [];
+  let refundAmount = 0;
+  for (const req of payload.items) {
+    const orig = itemMap.get(req.billItemId);
+    if (!orig || req.qty <= 0) continue;
+    if (req.qty > orig.returnableQty) {
+      throw new Error(
+        `Cannot return ${req.qty} of ${orig.productName}. Maximum returnable quantity is ${orig.returnableQty}.`
+      );
+    }
+    const lineTotal = Number((orig.effectiveUnitPrice * req.qty).toFixed(2));
+    refundAmount += lineTotal;
+    items.push({
+      billItemId: orig.id,
+      productId: orig.productId,
+      productName: orig.productName,
+      sku: orig.sku,
+      size: orig.size,
+      color: orig.color,
+      rack: orig.rack ?? '',
+      unitPrice: orig.effectiveUnitPrice,
+      qty: req.qty,
+      lineTotal,
+    } as ReturnItem);
+  }
+  if (items.length === 0) throw new Error('Specify at least 1 unit to return.');
+  refundAmount = Number(refundAmount.toFixed(2));
+
+  const stamp = now.slice(2, 10).replace(/-/g, '');
+  const returnRecord: ReturnRecord = {
+    id: tempReturnId,
+    returnNumber: `RET-OFF-${stamp}-${String(Math.abs(tempReturnId) % 10000).padStart(4, '0')}`,
+    billId: bill.id,
+    billNumber: bill.billNumber,
+    customerId: bill.customerId ?? null,
+    customerName: bill.customerName,
+    refundMethod: payload.refundMethod,
+    refundAmount,
+    reason: payload.reason,
+    restockItems: payload.restockItems,
+    processedById: context.userId,
+    processedByName: context.userName,
+    createdAt: now,
+    items,
+  };
+
+  mutateWorkspaceCache((draft) => {
+    if (payload.restockItems) {
+      for (const it of items) {
+        const prod = draft.products.find((p) => p.id === it.productId);
+        if (prod) prod.stock += it.qty;
+      }
+    }
+    if (payload.refundMethod === 'credit_adjustment') {
+      const b = draft.bills.find((x) => x.id === bill.id);
+      if (b) b.creditAmount = Math.max(0, Number((b.creditAmount - refundAmount).toFixed(2)));
+      if (bill.customerId) {
+        const c = draft.customers.find((x) => x.id === bill.customerId);
+        if (c) c.creditBalance = Math.max(0, Number((c.creditBalance - refundAmount).toFixed(2)));
+      }
+    }
+  });
+
+  writeReturnsCache([returnRecord, ...readReturnsCache()]);
+  enqueueItem({
+    id: generateQueueId(),
+    type: 'create_return',
+    createdAt: now,
+    tempReturnId,
+    payload: { ...payload, autoPrint: false },
+  });
+
+  return { returnRecord, printJob: null, offline: true };
 }

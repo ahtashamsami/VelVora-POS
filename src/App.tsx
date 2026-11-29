@@ -16,6 +16,7 @@ import {
   UserCog,
   Users,
   X,
+  Fingerprint,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -23,8 +24,13 @@ import {
   getAuthToken,
   isNetworkOfflineError,
   setAuthToken,
+  setReloginCredentials,
+  setTokenRefreshedHandler,
   setUnauthorizedHandler,
+  subscribeServerReachable,
 } from './lib/api.ts';
+import { updateOfflineSessionToken } from './lib/offlineSession.ts';
+import { ConnectionDot } from './components/ConnectionDot.tsx';
 import {
   hasPendingOfflineMutations,
   loadWorkspaceCache,
@@ -64,6 +70,9 @@ import { ThermalReceipt } from './components/ThermalReceipt.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { SwitchAccountModal } from './components/SwitchAccountModal.tsx';
+import { BiometricSetupModal } from './components/BiometricSetupModal.tsx';
+import { isBiometricSupportedApp } from './lib/biometricLogin.ts';
+import { APP_BUILD, isAndroidApp } from './lib/nativePlugins.ts';
 import {
   VELVORA_LOGO_PATH,
   canViewWholesalePrice,
@@ -148,6 +157,7 @@ export default function App() {
   });
 
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [biometricSetupOpen, setBiometricSetupOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [switchAccountOpen, setSwitchAccountOpen] = useState(false);
@@ -228,7 +238,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    setTokenRefreshedHandler((token) => updateOfflineSessionToken(token));
     setUnauthorizedHandler(() => {
+      setReloginCredentials(null);
       setUser(null);
       setResumedHoldBill(null);
       setMobileMenuOpen(false);
@@ -421,6 +433,11 @@ export default function App() {
       }
     };
     window.addEventListener('online', handleOnline);
+    // Wi-Fi may stay "connected" while the internet itself was down: also react
+    // when the server becomes reachable again.
+    const unsubReachable = subscribeServerReachable((reachable) => {
+      if (reachable) handleOnline();
+    });
 
     const syncInterval = window.setInterval(() => {
       if (navigator.onLine && hasPendingOfflineMutations()) {
@@ -461,6 +478,7 @@ export default function App() {
 
     return () => {
       window.removeEventListener('online', handleOnline);
+      unsubReachable();
       window.clearInterval(syncInterval);
       if (es) es.close();
     };
@@ -483,6 +501,7 @@ export default function App() {
 
   function handleAccountSwitched(token: string, nextUser: AuthUser) {
     setAuthToken(token);
+    setReloginCredentials(null);
     setUser(nextUser);
     setResumedHoldBill(null);
     setReceiptModal(null);
@@ -513,6 +532,7 @@ export default function App() {
     setSignOutConfirmOpen(false);
     setSwitchAccountOpen(false);
     setAuthToken(null);
+    setReloginCredentials(null);
     setUser(null);
     setResumedHoldBill(null);
     setReceiptModal(null);
@@ -705,6 +725,16 @@ export default function App() {
           </div>
           <PWAInstallButton variant="sidebar" />
           <div className="space-y-2">
+            {isBiometricSupportedApp() && (
+              <button
+                type="button"
+                onClick={() => setBiometricSetupOpen(true)}
+                className="w-full h-10 px-3 rounded-lg border border-[#6B1E33]/35 bg-white hover:bg-[#F8EFF1] text-xs font-semibold text-[#6B1E33] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <Fingerprint className="w-3.5 h-3.5" />
+                <span>Fingerprint / Face login</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSwitchAccountOpen(true)}
@@ -743,6 +773,7 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <ConnectionDot />
             {blePrinterState.supported && (
               <button
                 type="button"
@@ -906,12 +937,14 @@ export default function App() {
               settings={settings}
               onRefresh={loadWorkspaceData}
               onNotify={notify}
+              currentUsername={user.username}
             />
           )}
 
           {effectiveTab === 'returns' && canReturns && (
             <ReturnsView
               settings={settings}
+              currentUser={{ id: user.id, displayName: user.displayName }}
               initialQuery={returnQuerySeed}
               onClearInitialQuery={() => setReturnQuerySeed('')}
               onReturnCompleted={(record, printJob) => {
@@ -1118,6 +1151,19 @@ export default function App() {
               </div>
               <PWAInstallButton variant="sidebar" />
               <div className="space-y-2">
+                {isBiometricSupportedApp() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setBiometricSetupOpen(true);
+                    }}
+                    className="w-full h-11 rounded-lg bg-[#6B1E33] text-white font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Fingerprint className="w-5 h-5" />
+                    <span>Fingerprint / Face login</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1137,6 +1183,9 @@ export default function App() {
                   <LogOut className="w-4 h-4" />
                   <span>Sign Out ({user.username})</span>
                 </button>
+                {isAndroidApp() && (
+                  <div className="text-center text-[11px] text-[#6E5A56] pt-1">Android app · build {APP_BUILD}</div>
+                )}
               </div>
             </div>
           </div>
@@ -1275,6 +1324,13 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <BiometricSetupModal
+        open={biometricSetupOpen}
+        username={user.username}
+        onClose={() => setBiometricSetupOpen(false)}
+        onNotify={notify}
+      />
 
       {/* SWITCH ACCOUNT MODAL (Preserves Printer & POS Settings) */}
       <SwitchAccountModal

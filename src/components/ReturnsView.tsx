@@ -8,7 +8,12 @@ import {
   RotateCcw,
   Search,
 } from 'lucide-react';
-import { apiRequest } from '../lib/api.ts';
+import {
+  createReturnOfflineSafe,
+  loadReturnsHistoryOfflineSafe,
+  lookupReturnBillsOfflineSafe,
+} from '../lib/offlineSync.ts';
+import { ScanButton } from './ScanButton.tsx';
 import type {
   PaperWidth,
   PrintJob,
@@ -26,6 +31,7 @@ interface ReturnsViewProps {
   onReturnCompleted: (record: ReturnRecord, printJob: PrintJob | null) => void;
   onInspectReturnSlip: (payload: ReceiptPayload, paperWidth: PaperWidth) => void;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
+  currentUser: { id: number; displayName: string };
 }
 
 export function ReturnsView({
@@ -35,6 +41,7 @@ export function ReturnsView({
   onReturnCompleted,
   onInspectReturnSlip,
   onNotify,
+  currentUser,
 }: ReturnsViewProps) {
   const cur = settings.currencySymbol || 'Rs.';
 
@@ -61,8 +68,7 @@ export function ReturnsView({
   async function loadReturnsHistory(searchVal = '') {
     setHistoryLoading(true);
     try {
-      const qs = searchVal.trim() ? `?search=${encodeURIComponent(searchVal.trim())}` : '';
-      const res = await apiRequest<{ returns: ReturnRecord[] }>(`/api/returns${qs}`);
+      const res = await loadReturnsHistoryOfflineSafe(searchVal);
       setReturnsHistory(res.returns);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to load returns history.', 'error');
@@ -83,9 +89,13 @@ export function ReturnsView({
     setSearching(true);
     setHasSearched(true);
     try {
-      const res = await apiRequest<{ bills: ReturnLookupBill[] }>(
-        `/api/returns/lookup?query=${encodeURIComponent(cleaned)}`
-      );
+      const res = await lookupReturnBillsOfflineSafe(cleaned);
+      if (res.offline && res.bills.length === 0) {
+        onNotify(
+          'Offline: no matching bill saved on this phone. Bills made offline can be returned after they sync.',
+          'error'
+        );
+      }
       setMatchedBills(res.bills);
       if (res.bills.length === 1) {
         selectBillForReturn(res.bills[0], cleaned);
@@ -179,23 +189,40 @@ export function ReturnsView({
 
     setSubmitting(true);
     try {
-      const res = await apiRequest<{ returnRecord: ReturnRecord; printJob: PrintJob | null }>(
-        '/api/returns',
+      const res = await createReturnOfflineSafe(
+        selectedBill,
         {
-          method: 'POST',
-          body: {
-            billId: selectedBill.id,
-            items: selectedItemsSummary.payloadItems,
-            refundMethod,
-            reason: reason.trim(),
-            restockItems,
-            autoPrint,
-            paperWidth,
-          },
-        }
+          billId: selectedBill.id,
+          items: selectedItemsSummary.payloadItems,
+          refundMethod,
+          reason: reason.trim(),
+          restockItems,
+          autoPrint,
+          paperWidth,
+        },
+        { userId: currentUser.id, userName: currentUser.displayName }
       );
 
-      onReturnCompleted(res.returnRecord, res.printJob);
+      let printJob = res.printJob;
+      if (res.offline && autoPrint) {
+        // No server print queue offline: print the slip straight from this device
+        printJob = {
+          id: res.returnRecord.id,
+          billId: null,
+          billNumber: res.returnRecord.returnNumber,
+          paperWidth,
+          status: 'pending',
+          payload: returnRecordToPayload(res.returnRecord),
+          requestedBy: currentUser.displayName,
+          errorMessage: null,
+          createdAt: res.returnRecord.createdAt,
+          printedAt: null,
+        } as PrintJob;
+      }
+      if (res.offline) {
+        onNotify(`Offline: return ${res.returnRecord.returnNumber} saved on this phone, will sync when online.`, 'success');
+      }
+      onReturnCompleted(res.returnRecord, printJob);
       await loadReturnsHistory(historySearch);
       await runLookup(selectedBill.billNumber);
     } catch (err) {
@@ -262,7 +289,14 @@ export function ReturnsView({
               value={lookupInput}
               onChange={(e) => setLookupInput(e.target.value)}
               placeholder="Enter Bill Number or Product Code / SKU..."
-              className="w-full h-11 pl-10 pr-3.5 rounded-lg border border-[#E9DFD9] bg-[#FAF7F4]/70 font-mono text-sm text-[#2B1D1B] focus:outline-none focus:border-[#6B1E33] focus:bg-white transition-colors"
+              className="w-full h-11 pl-10 pr-11 rounded-lg border border-[#E9DFD9] bg-[#FAF7F4]/70 font-mono text-sm text-[#2B1D1B] focus:outline-none focus:border-[#6B1E33] focus:bg-white transition-colors"
+            />
+            <ScanButton
+              onScan={(code) => {
+                setLookupInput(code);
+                void runLookup(code);
+              }}
+              onError={(m) => onNotify(m, 'error')}
             />
           </div>
           <button
