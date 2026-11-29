@@ -1,26 +1,12 @@
 /** Camera barcode scanning — Android app only (native VelvoraScanner plugin). */
+import { getNativePlugin } from './nativePlugins.ts';
 
 interface NativeScannerPlugin {
   scan(): Promise<{ value: string }>;
 }
 
-interface CapacitorGlobal {
-  isNativePlatform?: () => boolean;
-  getPlatform?: () => string;
-  registerPlugin?: <T>(name: string) => T;
-}
-
-let pluginRef: NativeScannerPlugin | null | undefined;
-
 function getPlugin(): NativeScannerPlugin | null {
-  if (pluginRef !== undefined) return pluginRef;
-  pluginRef = null;
-  if (typeof window === 'undefined') return null;
-  const cap = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
-  if (cap?.isNativePlatform?.() && cap.getPlatform?.() === 'android' && cap.registerPlugin) {
-    pluginRef = cap.registerPlugin<NativeScannerPlugin>('VelvoraScanner');
-  }
-  return pluginRef;
+  return getNativePlugin<NativeScannerPlugin>('VelvoraScanner');
 }
 
 export function isCameraScannerAvailable(): boolean {

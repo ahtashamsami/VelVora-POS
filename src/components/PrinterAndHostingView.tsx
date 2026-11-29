@@ -983,49 +983,6 @@ cloudflared tunnel --url http://localhost:3000`;
           </p>
         </div>
 
-        {isOwner && (
-          <div className="mt-4 p-4 rounded-xl bg-[#FAF7F4] border border-[#E9DFD9] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <div className="w-9 h-9 rounded-lg bg-[#F8EFF1] text-[#6B1E33] flex items-center justify-center shrink-0">
-                <ScanBarcode className="w-4 h-4" />
-              </div>
-              <div>
-                <div className="text-sm font-semibold text-[#2B1D1B]">
-                  Barcode / SKU Scanner Input (New Bill)
-                </div>
-                <p className="text-xs text-[#6E5A56] mt-0.5">
-                  Owner control: when turned ON, the barcode scanner bar appears on New Bill and automatically adds matching SKU products to the cart on scan.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.barcodeScannerEnabled}
-              disabled={togglingBarcode}
-              onClick={() => void handleToggleBarcodeScanner()}
-              className={`h-10 px-3.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-60 ${
-                settings.barcodeScannerEnabled
-                  ? 'bg-[#6B1E33] border-[#6B1E33] text-white'
-                  : 'bg-white border-[#E9DFD9] text-[#2B1D1B] hover:bg-[#F8EFF1]'
-              }`}
-            >
-              <span
-                className={`w-8 h-4 rounded-full relative transition-colors inline-block ${
-                  settings.barcodeScannerEnabled ? 'bg-white/30' : 'bg-[#D6C7C0]'
-                }`}
-              >
-                <span
-                  className={`w-3 h-3 rounded-full bg-white absolute top-0.5 transition-transform ${
-                    settings.barcodeScannerEnabled ? 'translate-x-4' : 'translate-x-0.5'
-                  }`}
-                />
-              </span>
-              <span>{settings.barcodeScannerEnabled ? 'Barcode ON' : 'Barcode OFF'}</span>
-            </button>
-          </div>
-        )}
-
         <form onSubmit={handleSaveSettings} className="pt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
           <label className="block">
             <span className="text-xs font-medium text-[#6E5A56]">Brand / Store Name</span>
