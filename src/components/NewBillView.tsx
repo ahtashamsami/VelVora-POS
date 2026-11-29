@@ -12,6 +12,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { ScanButton } from './ScanButton.tsx';
 import { apiRequest } from '../lib/api.ts';
 import {
   createCustomerOfflineSafe,
@@ -251,7 +252,23 @@ export function NewBillView({
 
   function handleBarcodeScanSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const rawCode = barcodeInput.trim();
+    addProductByCode(barcodeInput);
+  }
+
+  /** Camera scan from the product search box: add exact SKU match, otherwise search for it. */
+  function handleCameraScan(code: string) {
+    const normalized = code.trim().toLowerCase();
+    if (products.some((p) => p.sku.trim().toLowerCase() === normalized)) {
+      addProductByCode(code);
+      setSearchQuery('');
+    } else {
+      setSearchQuery(code.trim());
+      onNotify(`No product with code "${code.trim()}". Showing search results.`, 'error');
+    }
+  }
+
+  function addProductByCode(codeInput: string) {
+    const rawCode = codeInput.trim();
     if (!rawCode) return;
 
     const normalized = rawCode.toLowerCase();
@@ -607,8 +624,9 @@ export function NewBillView({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search product, SKU, size, or color..."
-                className="w-full h-11 pl-10 pr-3.5 rounded-lg border border-[#E9DFD9] bg-[#FAF7F4]/70 text-sm text-[#2B1D1B] focus:outline-none focus:border-[#6B1E33] focus:bg-white transition-colors"
+                className="w-full h-11 pl-10 pr-11 rounded-lg border border-[#E9DFD9] bg-[#FAF7F4]/70 text-sm text-[#2B1D1B] focus:outline-none focus:border-[#6B1E33] focus:bg-white transition-colors"
               />
+              <ScanButton onScan={handleCameraScan} onError={(m) => onNotify(m, 'error')} />
             </div>
             <button
               type="button"

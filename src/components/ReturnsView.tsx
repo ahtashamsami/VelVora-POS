@@ -13,6 +13,7 @@ import {
   loadReturnsHistoryOfflineSafe,
   lookupReturnBillsOfflineSafe,
 } from '../lib/offlineSync.ts';
+import { ScanButton } from './ScanButton.tsx';
 import type {
   PaperWidth,
   PrintJob,
@@ -288,7 +289,14 @@ export function ReturnsView({
               value={lookupInput}
               onChange={(e) => setLookupInput(e.target.value)}
               placeholder="Enter Bill Number or Product Code / SKU..."
-              className="w-full h-11 pl-10 pr-3.5 rounded-lg border border-[#E9DFD9] bg-[#FAF7F4]/70 font-mono text-sm text-[#2B1D1B] focus:outline-none focus:border-[#6B1E33] focus:bg-white transition-colors"
+              className="w-full h-11 pl-10 pr-11 rounded-lg border border-[#E9DFD9] bg-[#FAF7F4]/70 font-mono text-sm text-[#2B1D1B] focus:outline-none focus:border-[#6B1E33] focus:bg-white transition-colors"
+            />
+            <ScanButton
+              onScan={(code) => {
+                setLookupInput(code);
+                void runLookup(code);
+              }}
+              onError={(m) => onNotify(m, 'error')}
             />
           </div>
           <button
