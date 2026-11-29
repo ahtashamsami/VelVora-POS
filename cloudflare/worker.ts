@@ -528,39 +528,12 @@ async function recordAuditLog(
 }
 
 async function loadBillWithItems(db: D1Database, billId: number): Promise<Bill | null> {
-  const [bill] = await loadBillsWithItems(db, [billId]);
-  return bill ?? null;
-}
-
-// Loads many bills with their items in ONE round trip (2 statements in a batch)
-// instead of 2 sequential queries per bill. Result keeps the order of `billIds`.
-async function loadBillsWithItems(db: D1Database, billIds: number[]): Promise<Bill[]> {
-  if (billIds.length === 0) return [];
-  const idsJson = JSON.stringify(billIds);
-  const [billsRes, itemsRes] = await db.batch([
-    db.prepare('SELECT * FROM bills WHERE id IN (SELECT value FROM json_each(?))').bind(idsJson),
-    db
-      .prepare('SELECT * FROM bill_items WHERE bill_id IN (SELECT value FROM json_each(?)) ORDER BY id ASC')
-      .bind(idsJson),
-  ]);
-  const itemsByBill = new Map<number, Record<string, unknown>[]>();
-  for (const it of itemsRes.results as Record<string, unknown>[]) {
-    const key = Number(it.bill_id);
-    const list = itemsByBill.get(key);
-    if (list) list.push(it);
-    else itemsByBill.set(key, [it]);
-  }
-  const rowById = new Map<number, Record<string, unknown>>();
-  for (const row of billsRes.results as Record<string, unknown>[]) rowById.set(Number(row.id), row);
-  const out: Bill[] = [];
-  for (const id of billIds) {
-    const row = rowById.get(Number(id));
-    if (row) out.push(mapBillRow(row, itemsByBill.get(Number(id)) ?? []));
-  }
-  return out;
-}
-
-function mapBillRow(row: Record<string, unknown>, itemRows: Record<string, unknown>[]): Bill {
+  const row = await db.prepare('SELECT * FROM bills WHERE id = ?').bind(billId).first();
+  if (!row) return null;
+  const itemsRes = await db
+    .prepare('SELECT * FROM bill_items WHERE bill_id = ? ORDER BY id ASC')
+    .bind(billId)
+    .all();
   return {
     id: Number(row.id),
     billNumber: String(row.bill_number),
@@ -580,7 +553,7 @@ function mapBillRow(row: Record<string, unknown>, itemRows: Record<string, unkno
     createdByName: String(row.created_by_name),
     createdAt: String(row.created_at),
     printCount: Number(row.print_count ?? 0),
-    items: itemRows.map(mapBillItem),
+    items: itemsRes.results.map(mapBillItem),
   };
 }
 
@@ -649,38 +622,12 @@ async function generateReturnNumber(db: D1Database): Promise<string> {
 }
 
 async function loadReturnRecord(db: D1Database, returnId: number): Promise<ReturnRecord | null> {
-  const [rec] = await loadReturnRecords(db, [returnId]);
-  return rec ?? null;
-}
-
-// Batched version: one round trip for any number of returns, order preserved.
-async function loadReturnRecords(db: D1Database, returnIds: number[]): Promise<ReturnRecord[]> {
-  if (returnIds.length === 0) return [];
-  const idsJson = JSON.stringify(returnIds);
-  const [retRes, itemsRes] = await db.batch([
-    db.prepare('SELECT * FROM returns WHERE id IN (SELECT value FROM json_each(?))').bind(idsJson),
-    db
-      .prepare('SELECT * FROM return_items WHERE return_id IN (SELECT value FROM json_each(?)) ORDER BY id ASC')
-      .bind(idsJson),
-  ]);
-  const itemsByReturn = new Map<number, Record<string, unknown>[]>();
-  for (const it of itemsRes.results as Record<string, unknown>[]) {
-    const key = Number(it.return_id);
-    const list = itemsByReturn.get(key);
-    if (list) list.push(it);
-    else itemsByReturn.set(key, [it]);
-  }
-  const rowById = new Map<number, Record<string, unknown>>();
-  for (const row of retRes.results as Record<string, unknown>[]) rowById.set(Number(row.id), row);
-  const out: ReturnRecord[] = [];
-  for (const id of returnIds) {
-    const row = rowById.get(Number(id));
-    if (row) out.push(mapReturnRow(row, itemsByReturn.get(Number(id)) ?? []));
-  }
-  return out;
-}
-
-function mapReturnRow(row: Record<string, unknown>, itemRows: Record<string, unknown>[]): ReturnRecord {
+  const row = await db.prepare('SELECT * FROM returns WHERE id = ?').bind(returnId).first();
+  if (!row) return null;
+  const itemRes = await db
+    .prepare('SELECT * FROM return_items WHERE return_id = ? ORDER BY id ASC')
+    .bind(returnId)
+    .all();
   return {
     id: Number(row.id),
     returnNumber: String(row.return_number),
@@ -695,7 +642,7 @@ function mapReturnRow(row: Record<string, unknown>, itemRows: Record<string, unk
     processedById: Number(row.processed_by_id),
     processedByName: String(row.processed_by_name),
     createdAt: String(row.created_at),
-    items: itemRows.map((it) => ({
+    items: itemRes.results.map((it) => ({
       id: Number(it.id),
       billItemId: Number(it.bill_item_id),
       productId: Number(it.product_id || 0),
@@ -1139,9 +1086,7 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
     if (!sseUser) {
       return respond({ error: 'Authentication required' }, 401);
     }
-    // Workers can't keep this stream open, so the browser reconnects after it closes.
-    // `retry` stops it from reconnecting (and re-authenticating) every ~3 seconds.
-    const body = `retry: 60000\nevent: connected\ndata: ${JSON.stringify({ ok: true })}\n\n`;
+    const body = `event: connected\ndata: ${JSON.stringify({ ok: true })}\n\n`;
     return new Response(body, {
       status: 200,
       headers: {
@@ -2200,7 +2145,11 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
       .bind(...params)
       .all<{ id: number }>();
 
-    const bills = await loadBillsWithItems(db, billRows.results.map((r) => Number(r.id)));
+    const bills: Bill[] = [];
+    for (const r of billRows.results) {
+      const b = await loadBillWithItems(db, Number(r.id));
+      if (b) bills.push(b);
+    }
     return respond({ bills });
   }
 
@@ -2543,8 +2492,11 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
       .bind(like, like, like)
       .all<{ id: number }>();
 
-    const loaded = await loadBillsWithItems(db, matched.results.map((row) => Number(row.id)));
-    const bills: ReturnLookupBill[] = await Promise.all(loaded.map((bill) => buildReturnLookupBill(db, bill)));
+    const bills: ReturnLookupBill[] = [];
+    for (const row of matched.results) {
+      const bill = await loadBillWithItems(db, Number(row.id));
+      if (bill) bills.push(await buildReturnLookupBill(db, bill));
+    }
     return respond({ bills });
   }
 
@@ -2569,7 +2521,11 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
           .prepare('SELECT id FROM returns ORDER BY datetime(created_at) DESC, id DESC LIMIT 100')
           .all<{ id: number }>();
 
-    const returns = await loadReturnRecords(db, res.results.map((r) => Number(r.id)));
+    const returns: ReturnRecord[] = [];
+    for (const r of res.results) {
+      const rec = await loadReturnRecord(db, Number(r.id));
+      if (rec) returns.push(rec);
+    }
     return respond({ returns });
   }
 
@@ -2854,7 +2810,11 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
             .bind(from, to)
             .all<{ id: number }>();
 
-    const bills = await loadBillsWithItems(db, completedBillsRes.results.map((r) => Number(r.id)));
+    const bills: Bill[] = [];
+    for (const r of completedBillsRes.results) {
+      const b = await loadBillWithItems(db, Number(r.id));
+      if (b) bills.push(b);
+    }
 
     let grossSale = 0;
     let totalDiscount = 0;
