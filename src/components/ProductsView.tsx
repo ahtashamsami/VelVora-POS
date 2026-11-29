@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Edit2, Lock, Minus, Plus, Search, Trash2, X } from 'lucide-react';
 import { tryOfflineLogin } from '../lib/offlineSession.ts';
-import { ScanButton } from './ScanButton.tsx';
 import {
   deleteProductOfflineSafe,
   adjustProductStockOfflineSafe,
@@ -251,9 +250,8 @@ export function ProductsView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by product name, SKU, size, or color..."
-            className="w-full h-11 pl-10 pr-11 rounded-lg border border-[#E9DFD9] bg-[#FAF7F4]/60 text-sm focus:outline-none focus:border-[#6B1E33] focus:bg-white"
+            className="w-full h-11 pl-10 pr-3.5 rounded-lg border border-[#E9DFD9] bg-[#FAF7F4]/60 text-sm focus:outline-none focus:border-[#6B1E33] focus:bg-white"
           />
-          <ScanButton onScan={(code) => setSearch(code)} onError={(m) => onNotify(m, 'error')} />
         </div>
 
         <div className="grid grid-cols-2 gap-2">
@@ -499,28 +497,14 @@ export function ProductsView({
 
                 <label className="block">
                   <span className="text-xs font-medium text-[#6E5A56]">SKU / Code</span>
-                  <span className="relative block mt-1">
-                    <input
-                      type="text"
-                      required
-                      value={form.sku}
-                      onChange={(e) => setForm({ ...form, sku: e.target.value })}
-                      placeholder="VLV-BR105 or scan barcode"
-                      className="w-full h-11 pl-3 pr-11 rounded-lg border border-[#E9DFD9] font-mono text-sm focus:outline-none focus:border-[#6B1E33]"
-                    />
-                    <ScanButton
-                      onScan={(code) => {
-                        const clash = products.find(
-                          (p) =>
-                            p.sku.trim().toLowerCase() === code.trim().toLowerCase() &&
-                            p.id !== editingProduct?.id
-                        );
-                        setForm((f) => ({ ...f, sku: code }));
-                        if (clash) onNotify(`Code ${code} is already used by ${clash.name}.`, 'error');
-                      }}
-                      onError={(m) => onNotify(m, 'error')}
-                    />
-                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={form.sku}
+                    onChange={(e) => setForm({ ...form, sku: e.target.value })}
+                    placeholder="VLV-BR105"
+                    className="mt-1 w-full h-11 px-3 rounded-lg border border-[#E9DFD9] font-mono text-sm focus:outline-none focus:border-[#6B1E33]"
+                  />
                 </label>
 
                 <label className="block">
