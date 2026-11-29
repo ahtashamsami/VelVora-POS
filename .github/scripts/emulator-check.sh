@@ -17,7 +17,11 @@ if curl -fsSL -o prev.apk "https://github.com/${GITHUB_REPOSITORY}/releases/down
   adb shell am force-stop com.velvora.pos
 fi
 
-adb install -r VelVora-POS.apk 2>&1 | tee -a install.txt
+if ! adb install -r VelVora-POS.apk 2>&1 | tee -a install.txt | grep -q Success; then
+  echo "UPGRADE FAILED - reinstalling clean" | tee -a install.txt
+  adb uninstall com.velvora.pos
+  adb install VelVora-POS.apk 2>&1 | tee -a install.txt
+fi
 adb shell dumpsys package com.velvora.pos | grep -E "versionCode|versionName|lastUpdateTime" | tee -a install.txt
 adb shell am start -n com.velvora.pos/.MainActivity
 sleep 30
