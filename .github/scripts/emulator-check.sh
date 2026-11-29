@@ -1,19 +1,35 @@
 #!/usr/bin/env bash
-# Installs the APK on the CI emulator, opens it and saves the device log + a screenshot.
+# Runs the APK on the CI emulator and saves screenshots + the device log.
+# 1) Upgrade test: install the PREVIOUS build, open it, then install this build over it
+#    (like a real phone update) and check the new screens appear.
+# 2) Keyboard test: tap the password field and capture the screen.
 set -x
+RUN="$1"
+PREV=$((RUN - 1))
 adb wait-for-device
-adb install -r VelVora-POS.apk
 adb logcat -c
+
+if curl -fsSL -o prev.apk "https://github.com/${GITHUB_REPOSITORY}/releases/download/apk-build-${PREV}/VelVora-POS.apk"; then
+  adb install prev.apk
+  adb shell am start -n com.velvora.pos/.MainActivity
+  sleep 35
+  adb exec-out screencap -p > screen-old.png
+  adb shell am force-stop com.velvora.pos
+fi
+
+adb install -r VelVora-POS.apk
 adb shell am start -n com.velvora.pos/.MainActivity
-sleep 40
-adb logcat -d > logcat.txt
-adb exec-out screencap -p > screen.png
-# Keyboard check: tap the password field (lower one) on the login screen and capture again
+sleep 45
+adb exec-out screencap -p > screen-upgraded.png
+cp screen-upgraded.png screen.png
+
 SIZE=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1)
 W=${SIZE%x*}; H=${SIZE#*x}
 adb shell input tap $((W / 2)) $((H * 68 / 100))
 sleep 4
 adb exec-out screencap -p > screen-keyboard.png
-grep -E "VelvoraDiag|Capacitor/Console|AndroidRuntime|FATAL" logcat.txt | head -200 > diag.txt
+
+adb logcat -d > logcat.txt
+grep -E "VelvoraDiag|AndroidRuntime|FATAL" logcat.txt | head -200 > diag.txt
 cat diag.txt
 exit 0

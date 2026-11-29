@@ -17,3 +17,6 @@ export function getNativePlugin<T>(name: string): T | null {
   if (!cache.has(name)) cache.set(name, registerPlugin<T>(name));
   return cache.get(name) as T;
 }
+
+/** Build number of this Android app (shown on screen so you can tell which APK is running). */
+export const APP_BUILD: string = (import.meta.env.VITE_APP_BUILD as string | undefined) || 'dev';

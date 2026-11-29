@@ -3,8 +3,17 @@ import {createRoot} from 'react-dom/client';
 import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+import {isAndroidApp} from './lib/nativePlugins.ts';
 
-registerSW({immediate: true});
+if (isAndroidApp()) {
+  // The Android app already has its screens on the phone. A service worker would keep
+  // serving an OLD cached copy after an APK update, so never use one in the app.
+  void navigator.serviceWorker?.getRegistrations().then((regs) => {
+    regs.forEach((r) => void r.unregister());
+  });
+} else {
+  registerSW({immediate: true});
+}
 
 createRoot(document.getElementById('root')!).render(<App />);
 
@@ -16,6 +25,7 @@ void import('./lib/nativePlugins.ts').then(async ({ isAndroidApp }) => {
   const plugins = ['VelvoraBiometric', 'VelvoraPrinter', 'VelvoraScanner', 'StatusBar'].map(
     (n) => `${n}=${Capacitor.isPluginAvailable(n)}`
   );
+  console.log('[VelvoraDiag] build', import.meta.env.VITE_APP_BUILD || 'dev');
   console.log('[VelvoraDiag] plugins', plugins.join(' '));
   console.log('[VelvoraDiag] biometric', JSON.stringify(await getBiometricStatus()));
   console.log('[VelvoraDiag] bluetooth', typeof (navigator as Navigator & { bluetooth?: unknown }).bluetooth);

@@ -16,6 +16,7 @@ import {
   setAuthToken,
   setReloginCredentials,
 } from '../lib/api.ts';
+import { APP_BUILD, isAndroidApp } from '../lib/nativePlugins.ts';
 import { hasOfflineLoginFor, rememberOfflineLogin, tryOfflineLogin } from '../lib/offlineSession.ts';
 import {
   clearBiometricLogin,
@@ -463,6 +464,7 @@ export function AuthScreen({
 
       <footer className="text-center text-xs text-[#6E5A56] pt-6">
         {storeInfo.storeName} Point of Sale
+        {isAndroidApp() && <div className="mt-1 text-[11px] opacity-70">Android app · build {APP_BUILD}</div>}
       </footer>
 
       {bioOffer && (

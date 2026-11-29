@@ -72,6 +72,7 @@ import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { SwitchAccountModal } from './components/SwitchAccountModal.tsx';
 import { BiometricSetupModal } from './components/BiometricSetupModal.tsx';
 import { isBiometricSupportedApp } from './lib/biometricLogin.ts';
+import { APP_BUILD, isAndroidApp } from './lib/nativePlugins.ts';
 import {
   VELVORA_LOGO_PATH,
   canViewWholesalePrice,
@@ -1182,6 +1183,9 @@ export default function App() {
                   <LogOut className="w-4 h-4" />
                   <span>Sign Out ({user.username})</span>
                 </button>
+                {isAndroidApp() && (
+                  <div className="text-center text-[11px] text-[#6E5A56] pt-1">Android app · build {APP_BUILD}</div>
+                )}
               </div>
             </div>
           </div>
