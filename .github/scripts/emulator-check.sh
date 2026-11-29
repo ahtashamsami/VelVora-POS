@@ -10,14 +10,15 @@ adb wait-for-device
 adb logcat -c
 
 if curl -fsSL -o prev.apk "https://github.com/${GITHUB_REPOSITORY}/releases/download/apk-build-${PREV}/VelVora-POS.apk"; then
-  adb install prev.apk
+  adb install prev.apk 2>&1 | tee -a install.txt
   adb shell am start -n com.velvora.pos/.MainActivity
   sleep 35
   adb exec-out screencap -p > screen-old.png
   adb shell am force-stop com.velvora.pos
 fi
 
-adb install -r VelVora-POS.apk
+adb install -r VelVora-POS.apk 2>&1 | tee -a install.txt
+adb shell dumpsys package com.velvora.pos | grep -E "versionCode|versionName|lastUpdateTime" | tee -a install.txt
 adb shell am start -n com.velvora.pos/.MainActivity
 sleep 30
 # Emulator's Play services sometimes restarts and takes the app down: open it again if so
@@ -35,6 +36,6 @@ sleep 4
 adb exec-out screencap -p > screen-keyboard.png
 
 adb logcat -d > logcat.txt
-grep -E "VelvoraDiag|AndroidRuntime|FATAL" logcat.txt | head -200 > diag.txt
+{ cat install.txt; grep -E "VelvoraDiag|AndroidRuntime|FATAL|Registering plugin instance" logcat.txt | head -200; } > diag.txt
 cat diag.txt
 exit 0

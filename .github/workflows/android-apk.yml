@@ -42,6 +42,9 @@ jobs:
           npx cap add android
           # Our MainActivity (clears stale cached screens after an app update)
           cp native/android-overrides/MainActivity.java android/app/src/main/java/com/velvora/pos/MainActivity.java
+          # Every build gets a higher version number, so phones treat it as a real update
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
           # App icon from the PWA logo (non-fatal if the tool has a problem)
           mkdir -p assets && cp public/pwa-512x512.png assets/icon-only.png
           npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#FFFFFF' --iconBackgroundColorDark '#FFFFFF' || echo "icon generation skipped"
