@@ -23,8 +23,13 @@ import {
   getAuthToken,
   isNetworkOfflineError,
   setAuthToken,
+  setReloginCredentials,
+  setTokenRefreshedHandler,
   setUnauthorizedHandler,
+  subscribeServerReachable,
 } from './lib/api.ts';
+import { updateOfflineSessionToken } from './lib/offlineSession.ts';
+import { ConnectionDot } from './components/ConnectionDot.tsx';
 import {
   hasPendingOfflineMutations,
   loadWorkspaceCache,
@@ -228,7 +233,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    setTokenRefreshedHandler((token) => updateOfflineSessionToken(token));
     setUnauthorizedHandler(() => {
+      setReloginCredentials(null);
       setUser(null);
       setResumedHoldBill(null);
       setMobileMenuOpen(false);
@@ -421,6 +428,11 @@ export default function App() {
       }
     };
     window.addEventListener('online', handleOnline);
+    // Wi-Fi may stay "connected" while the internet itself was down: also react
+    // when the server becomes reachable again.
+    const unsubReachable = subscribeServerReachable((reachable) => {
+      if (reachable) handleOnline();
+    });
 
     const syncInterval = window.setInterval(() => {
       if (navigator.onLine && hasPendingOfflineMutations()) {
@@ -461,6 +473,7 @@ export default function App() {
 
     return () => {
       window.removeEventListener('online', handleOnline);
+      unsubReachable();
       window.clearInterval(syncInterval);
       if (es) es.close();
     };
@@ -483,6 +496,7 @@ export default function App() {
 
   function handleAccountSwitched(token: string, nextUser: AuthUser) {
     setAuthToken(token);
+    setReloginCredentials(null);
     setUser(nextUser);
     setResumedHoldBill(null);
     setReceiptModal(null);
@@ -513,6 +527,7 @@ export default function App() {
     setSignOutConfirmOpen(false);
     setSwitchAccountOpen(false);
     setAuthToken(null);
+    setReloginCredentials(null);
     setUser(null);
     setResumedHoldBill(null);
     setReceiptModal(null);
@@ -743,6 +758,7 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <ConnectionDot />
             {blePrinterState.supported && (
               <button
                 type="button"

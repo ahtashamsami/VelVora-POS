@@ -9,7 +9,14 @@ import {
   ShieldCheck,
   User,
 } from 'lucide-react';
-import { ApiHttpError, apiRequest, setAuthToken } from '../lib/api.ts';
+import {
+  ApiHttpError,
+  apiRequest,
+  isNetworkOfflineError,
+  setAuthToken,
+  setReloginCredentials,
+} from '../lib/api.ts';
+import { hasOfflineLoginFor, rememberOfflineLogin, tryOfflineLogin } from '../lib/offlineSession.ts';
 import {
   clearBiometricLogin,
   getBiometricStatus,
@@ -99,12 +106,8 @@ export function AuthScreen({
 
     setLoading(true);
     try {
-      const res = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/login', {
-        method: 'POST',
-        body: { username: creds.username, password: creds.password },
-      });
-      setAuthToken(res.token);
-      onAuthenticated(res.user);
+      const user = await loginOnlineOrOffline(creds.username, creds.password);
+      onAuthenticated(user);
     } catch (err) {
       if (err instanceof ApiHttpError && (err.status === 401 || err.status === 403 || err.status === 400)) {
         // Password was changed or account removed: forget the saved fingerprint login
@@ -116,6 +119,36 @@ export function AuthScreen({
       }
     } finally {
       setLoading(false);
+    }
+  }
+
+  /**
+   * Signs in against the server; with no internet, falls back to the offline copy
+   * saved at the last online login on this phone.
+   */
+  async function loginOnlineOrOffline(user: string, pass: string): Promise<AuthUser> {
+    try {
+      const res = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/login', {
+        method: 'POST',
+        body: { username: user, password: pass },
+      });
+      setAuthToken(res.token);
+      setReloginCredentials({ username: user, password: pass });
+      await rememberOfflineLogin(user, pass, res.user, res.token);
+      return res.user;
+    } catch (err) {
+      if (!isNetworkOfflineError(err)) throw err;
+      const offline = await tryOfflineLogin(user, pass);
+      if (offline) {
+        setAuthToken(offline.token);
+        setReloginCredentials({ username: user, password: pass });
+        return offline.user;
+      }
+      throw new Error(
+        hasOfflineLoginFor(user)
+          ? 'No internet, and the password does not match the one saved on this phone.'
+          : 'No internet. Offline login works only after you have signed in once with internet on this phone.'
+      );
     }
   }
 
@@ -185,16 +218,20 @@ export function AuthScreen({
 
     setLoading(true);
     try {
-      const endpoint = needsSetup ? '/api/auth/setup' : '/api/auth/login';
-      const body = needsSetup
-        ? { username, displayName, password, setupPin: setupPin.trim() }
-        : { username, password };
-
-      const res = await apiRequest<{ token: string; user: AuthUser }>(endpoint, {
-        method: 'POST',
-        body,
-      });
-      setAuthToken(res.token);
+      let loggedIn: AuthUser;
+      if (needsSetup) {
+        const res = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/setup', {
+          method: 'POST',
+          body: { username, displayName, password, setupPin: setupPin.trim() },
+        });
+        setAuthToken(res.token);
+        setReloginCredentials({ username, password });
+        await rememberOfflineLogin(username, password, res.user, res.token);
+        loggedIn = res.user;
+      } else {
+        loggedIn = await loginOnlineOrOffline(username, password);
+      }
+      const res = { user: loggedIn };
 
       // Offer fingerprint / face login once (Android app, phone has a fingerprint/face set up)
       const bio = await getBiometricStatus();
