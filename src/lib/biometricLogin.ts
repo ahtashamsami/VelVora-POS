@@ -2,6 +2,7 @@
  * Fingerprint / face login — Android app only (native VelvoraBiometric plugin).
  * In a normal browser every helper here reports "not available" and does nothing.
  */
+import { getNativePlugin } from './nativePlugins.ts';
 
 interface BiometricStatus {
   available: boolean;
@@ -17,23 +18,8 @@ interface NativeBiometricPlugin {
   clear(): Promise<void>;
 }
 
-interface CapacitorGlobal {
-  isNativePlatform?: () => boolean;
-  getPlatform?: () => string;
-  registerPlugin?: <T>(name: string) => T;
-}
-
-let pluginRef: NativeBiometricPlugin | null | undefined;
-
 function getPlugin(): NativeBiometricPlugin | null {
-  if (pluginRef !== undefined) return pluginRef;
-  pluginRef = null;
-  if (typeof window === 'undefined') return null;
-  const cap = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
-  if (cap?.isNativePlatform?.() && cap.getPlatform?.() === 'android' && cap.registerPlugin) {
-    pluginRef = cap.registerPlugin<NativeBiometricPlugin>('VelvoraBiometric');
-  }
-  return pluginRef;
+  return getNativePlugin<NativeBiometricPlugin>('VelvoraBiometric');
 }
 
 const NOT_AVAILABLE: BiometricStatus = {

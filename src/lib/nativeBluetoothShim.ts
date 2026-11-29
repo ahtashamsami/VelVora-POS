@@ -5,6 +5,7 @@
  * The existing printer code in thermalPrinter.ts then works unchanged.
  * In a normal browser this file does nothing.
  */
+import { getNativePlugin } from './nativePlugins.ts';
 
 interface NativePrinterPlugin {
   pickDevice(): Promise<{ id: string; name: string }>;
@@ -15,11 +16,6 @@ interface NativePrinterPlugin {
   addListener?(event: 'disconnected', cb: () => void): unknown;
 }
 
-interface CapacitorGlobal {
-  isNativePlatform?: () => boolean;
-  getPlatform?: () => string;
-  registerPlugin?: <T>(name: string) => T;
-}
 
 const SPP_SERVICE_UUID = '00001101-0000-1000-8000-00805f9b34fb';
 const SPP_STREAM_UUID = '00001101-0000-1000-8000-00805f9b34fb-stream';
@@ -51,12 +47,10 @@ function toBytes(value: BufferSource): Uint8Array {
 
 function install(): void {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return;
-  const cap = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
-  if (!cap?.isNativePlatform?.() || cap.getPlatform?.() !== 'android') return;
-  if (typeof cap.registerPlugin !== 'function') return;
   if ((navigator as Navigator & { bluetooth?: unknown }).bluetooth) return;
-
-  const plugin = cap.registerPlugin<NativePrinterPlugin>('VelvoraPrinter');
+  const maybePlugin = getNativePlugin<NativePrinterPlugin>('VelvoraPrinter');
+  if (!maybePlugin) return;
+  const plugin: NativePrinterPlugin = maybePlugin;
   const devices = new Map<string, NativeDevice>();
   let activeDevice: NativeDevice | null = null;
 
