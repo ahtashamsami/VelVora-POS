@@ -4,11 +4,13 @@
  */
 import { getNativePlugin } from './nativePlugins.ts';
 
-interface BiometricStatus {
+export interface BiometricStatus {
   available: boolean;
   enrolled: boolean;
   hasSaved: boolean;
   username: string | null;
+  /** Set when the native check itself failed (shown to the user for troubleshooting). */
+  error?: string;
 }
 
 interface NativeBiometricPlugin {
@@ -34,8 +36,10 @@ export async function getBiometricStatus(): Promise<BiometricStatus> {
   if (!plugin) return NOT_AVAILABLE;
   try {
     return await plugin.status();
-  } catch {
-    return NOT_AVAILABLE;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn('[VelvoraDiag] biometric status failed:', msg);
+    return { ...NOT_AVAILABLE, error: msg };
   }
 }
 
@@ -64,4 +68,9 @@ export async function clearBiometricLogin(): Promise<void> {
 export function isBiometricCancel(err: unknown): boolean {
   const e = err as { code?: string; message?: string } | null;
   return e?.code === 'CANCELLED' || /cancel/i.test(e?.message ?? '');
+}
+
+/** True inside the Android app, where fingerprint / face login can be offered. */
+export function isBiometricSupportedApp(): boolean {
+  return getPlugin() !== null;
 }

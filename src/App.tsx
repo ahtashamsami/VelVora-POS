@@ -16,6 +16,7 @@ import {
   UserCog,
   Users,
   X,
+  Fingerprint,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -69,6 +70,8 @@ import { ThermalReceipt } from './components/ThermalReceipt.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { SwitchAccountModal } from './components/SwitchAccountModal.tsx';
+import { BiometricSetupModal } from './components/BiometricSetupModal.tsx';
+import { isBiometricSupportedApp } from './lib/biometricLogin.ts';
 import {
   VELVORA_LOGO_PATH,
   canViewWholesalePrice,
@@ -153,6 +156,7 @@ export default function App() {
   });
 
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [biometricSetupOpen, setBiometricSetupOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [switchAccountOpen, setSwitchAccountOpen] = useState(false);
@@ -720,6 +724,16 @@ export default function App() {
           </div>
           <PWAInstallButton variant="sidebar" />
           <div className="space-y-2">
+            {isBiometricSupportedApp() && (
+              <button
+                type="button"
+                onClick={() => setBiometricSetupOpen(true)}
+                className="w-full h-10 px-3 rounded-lg border border-[#6B1E33]/35 bg-white hover:bg-[#F8EFF1] text-xs font-semibold text-[#6B1E33] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <Fingerprint className="w-3.5 h-3.5" />
+                <span>Fingerprint / Face login</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSwitchAccountOpen(true)}
@@ -1136,6 +1150,19 @@ export default function App() {
               </div>
               <PWAInstallButton variant="sidebar" />
               <div className="space-y-2">
+                {isBiometricSupportedApp() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setBiometricSetupOpen(true);
+                    }}
+                    className="w-full h-11 rounded-lg bg-[#6B1E33] text-white font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Fingerprint className="w-5 h-5" />
+                    <span>Fingerprint / Face login</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1293,6 +1320,13 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <BiometricSetupModal
+        open={biometricSetupOpen}
+        username={user.username}
+        onClose={() => setBiometricSetupOpen(false)}
+        onNotify={notify}
+      />
 
       {/* SWITCH ACCOUNT MODAL (Preserves Printer & POS Settings) */}
       <SwitchAccountModal
