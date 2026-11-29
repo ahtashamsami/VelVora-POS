@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Edit2, Lock, Minus, Plus, Search, Trash2, X } from 'lucide-react';
-import { apiRequest } from '../lib/api.ts';
+import { tryOfflineLogin } from '../lib/offlineSession.ts';
 import {
+  deleteProductOfflineSafe,
   adjustProductStockOfflineSafe,
   saveProductOfflineSafe,
 } from '../lib/offlineSync.ts';
@@ -14,6 +15,7 @@ interface ProductsViewProps {
   settings: StoreSettings;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
+  currentUsername: string;
 }
 
 const DEFAULT_CATEGORIES = ['Bras', 'Briefs', 'Lingerie Sets', 'Shapewear', 'Sleepwear', 'Accessories'];
@@ -52,6 +54,7 @@ export function ProductsView({
   settings,
   onRefresh,
   onNotify,
+  currentUsername,
 }: ProductsViewProps) {
   const isAdmin = canManageProducts;
   const cur = settings.currencySymbol || 'Rs.';
@@ -215,11 +218,17 @@ export function ProductsView({
     setDeleting(true);
     setDeleteError(null);
     try {
-      await apiRequest(`/api/products/${deletingProduct.id}`, {
-        method: 'DELETE',
-        body: { password: deletePassword },
-      });
-      onNotify(`Deleted ${deletingProduct.name}.`, 'success');
+      const res = await deleteProductOfflineSafe(
+        { id: deletingProduct.id, name: deletingProduct.name },
+        deletePassword,
+        async (pw) => Boolean(await tryOfflineLogin(currentUsername, pw))
+      );
+      onNotify(
+        res.offline
+          ? `Deleted ${deletingProduct.name} on this phone (offline). It will be removed from the database when online.`
+          : `Deleted ${deletingProduct.name}.`,
+        'success'
+      );
       closeDeleteModal();
       await onRefresh();
     } catch (err) {

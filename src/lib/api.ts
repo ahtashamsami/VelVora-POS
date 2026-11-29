@@ -14,6 +14,11 @@ export function setReloginCredentials(
   reloginCredentials = creds;
 }
 
+/** Password of the signed-in user (memory only), used to replay queued offline deletes. */
+export function getSessionPassword(): string | null {
+  return reloginCredentials?.password ?? null;
+}
+
 export function setTokenRefreshedHandler(handler: ((token: string) => void) | null): void {
   tokenRefreshedHandler = handler;
 }

@@ -922,12 +922,14 @@ export default function App() {
               settings={settings}
               onRefresh={loadWorkspaceData}
               onNotify={notify}
+              currentUsername={user.username}
             />
           )}
 
           {effectiveTab === 'returns' && canReturns && (
             <ReturnsView
               settings={settings}
+              currentUser={{ id: user.id, displayName: user.displayName }}
               initialQuery={returnQuerySeed}
               onClearInitialQuery={() => setReturnQuerySeed('')}
               onReturnCompleted={(record, printJob) => {
