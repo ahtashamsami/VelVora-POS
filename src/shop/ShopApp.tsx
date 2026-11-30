@@ -634,6 +634,12 @@ function ProductDetail({ product, onAdd, bagQtyOf, whatsapp, fit, onOpenFit }: {
         <div className="detail-img">
           <ProductImage variant={shownVariant} name={product.name} eager bodyType={activeShape} />
         </div>
+        {fit.bodyType && !shapes.includes(fit.bodyType) && (
+          <p className="shape-note">
+            A {BODY_TYPE_INFO[fit.bodyType].label.toLowerCase()} model photo for this colour is not added yet, so you
+            are seeing the product photo. Your size is still marked below.
+          </p>
+        )}
         {shapes.length > 0 && (
           <div className="shape-row" role="group" aria-label="See it on a model">
             <span className="shape-label">See it on</span>

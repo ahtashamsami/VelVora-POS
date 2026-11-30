@@ -1190,3 +1190,13 @@ button.size-help {
     font-size: 0.82rem;
   }
 }
+
+.shape-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--white);
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
