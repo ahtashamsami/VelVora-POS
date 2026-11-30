@@ -13,15 +13,12 @@ import {
   type TrackedOrder,
 } from './api.ts';
 import {
-  BODY_TYPES,
-  BODY_TYPE_INFO,
   braSizeFrom,
   briefSizeFrom,
   fitSummary,
   isMySize,
   loadFit,
   saveFit,
-  type BodyType,
   type FitProfile,
 } from './fit.ts';
 
@@ -105,24 +102,24 @@ function PetalMark({ fill = '#5E1A2E', inner = '#C98A97', bud = '#B8975A', class
 type Angle = 'front' | 'back' | 'side';
 const ANGLES: Angle[] = ['front', 'back', 'side'];
 const ANGLE_LABEL: Record<Angle, string> = { front: 'Front', back: 'Back', side: 'Side' };
-function slotOf(bodyType: BodyType, angle: Angle = 'front'): string {
-  return angle === 'front' ? bodyType : `${bodyType}-${angle}`;
+/** One general model (medium build); slots are "medium", "medium-back", "medium-side". */
+const MODEL = 'medium';
+function slotOf(angle: Angle = 'front'): string {
+  return angle === 'front' ? MODEL : `${MODEL}-${angle}`;
 }
-function hasShape(v: ShopVariant, b: BodyType): boolean {
-  return ANGLES.some((a) => !!v.models?.[slotOf(b, a)]);
+function hasModel(v: ShopVariant): boolean {
+  return ANGLES.some((a) => !!v.models?.[slotOf(a)]);
 }
 
-function ProductImage({ variant, name, eager, bodyType, angle = 'front' }: {
+function ProductImage({ variant, name, eager, onModel, angle = 'front' }: {
   variant: ShopVariant;
   name: string;
   eager?: boolean;
-  bodyType?: BodyType;
+  onModel?: boolean;
   angle?: Angle;
 }) {
-  const modelUrl = bodyType
-    ? modelImageUrl(variant, slotOf(bodyType, angle)) ??
-      ANGLES.map((a) => modelImageUrl(variant, slotOf(bodyType, a))).find(Boolean) ??
-      null
+  const modelUrl = onModel
+    ? modelImageUrl(variant, slotOf(angle)) ?? ANGLES.map((a) => modelImageUrl(variant, slotOf(a))).find(Boolean) ?? null
     : null;
   const url = modelUrl ?? imageUrl(variant);
   const [failed, setFailed] = useState<string | null>(null);
@@ -131,7 +128,7 @@ function ProductImage({ variant, name, eager, bodyType, angle = 'front' }: {
       <img
         key={url}
         src={url}
-        alt={modelUrl ? `${name}, ${variant.color}, on a ${BODY_TYPE_INFO[bodyType!].label.toLowerCase()} model, ${angle} view` : `${name}, ${variant.color}`}
+        alt={modelUrl ? `${name}, ${variant.color}, on a model, ${angle} view` : `${name}, ${variant.color}`}
         loading={eager ? 'eager' : 'lazy'}
         onError={() => setFailed(url)}
       />
@@ -399,13 +396,11 @@ export function ShopApp() {
           <section className="fit-band" aria-label="Your fit">
             {fitSummary(fit) ? (
               <p>
-                Showing your fit: <strong>{fitSummary(fit)}</strong>. Your size is marked on each product, and model
-                photos match your body shape where we have them.
+                Showing your fit: <strong>{fitSummary(fit)}</strong>. Your size is marked on each product.
               </p>
             ) : (
               <p>
-                Tell us your body shape and measurements. We will mark your size on every product and show photos on a
-                model with a shape like yours.
+                Tell us your measurements and we will mark your size on every product.
               </p>
             )}
             <button type="button" className="btn btn-ghost" onClick={() => setFitOpen(true)}>
@@ -462,7 +457,7 @@ export function ShopApp() {
             {catalog && shown.length > 0 && (
               <div className="grid">
                 {shown.map((p) => (
-                  <ProductCard key={p.key} product={p} bodyType={fit.bodyType} onOpen={() => openProduct(p.key)} />
+                  <ProductCard key={p.key} product={p} onOpen={() => openProduct(p.key)} />
                 ))}
               </div>
             )}
@@ -575,9 +570,8 @@ export function ShopApp() {
 }
 
 // ---------------------------------------------------------------------------
-function ProductCard({ product, onOpen, bodyType }: { product: ShopProduct; onOpen: () => void; bodyType?: BodyType }) {
+function ProductCard({ product, onOpen }: { product: ShopProduct; onOpen: () => void }) {
   const cover =
-    (bodyType ? product.variants.find((v) => hasShape(v, bodyType) && v.inStock) ?? product.variants.find((v) => hasShape(v, bodyType)) : undefined) ??
     product.variants.find((v) => v.imageVersion && v.inStock) ?? product.variants.find((v) => v.imageVersion) ?? product.variants.find((v) => v.inStock) ?? product.variants[0];
   const inStock = product.variants.some((v) => v.inStock);
   const colors = [...new Set(product.variants.map((v) => v.color))];
@@ -585,7 +579,7 @@ function ProductCard({ product, onOpen, bodyType }: { product: ShopProduct; onOp
   return (
     <button type="button" className={`card ${inStock ? '' : 'sold'}`} onClick={onOpen}>
       <div className="card-img">
-        <ProductImage variant={cover} name={product.name} bodyType={bodyType} />
+        <ProductImage variant={cover} name={product.name} />
         {!inStock && <span className="badge">Sold out</span>}
       </div>
       <div className="card-body">
@@ -620,23 +614,21 @@ function ProductDetail({ product, onAdd, bagQtyOf, whatsapp, fit, onOpenFit }: {
   const [variantId, setVariantId] = useState<number | null>(
     (sizes.find((v) => v.inStock && isMySize(v.size, fit)) ?? sizes.find((v) => v.inStock))?.id ?? null
   );
-  // Body shapes that have a model photo for this colour
-  const shapes = BODY_TYPES.filter((b) => sizes.some((v) => hasShape(v, b)));
+  // Model photos (front/back/side) exist for this colour?
+  const modelHere = sizes.some(hasModel);
   const [angle, setAngle] = useState<Angle>('front');
-  const [shape, setShape] = useState<BodyType | undefined>(
-    fit.bodyType && shapes.includes(fit.bodyType) ? fit.bodyType : undefined
-  );
-  const activeShape = shape && shapes.includes(shape) ? shape : undefined;
+  const [showModel, setShowModel] = useState(true);
+  const onModel = modelHere && showModel;
   const hasMySizeHere = sizes.some((v) => isMySize(v.size, fit));
   const [qty, setQty] = useState(1);
   const selected = product.variants.find((v) => v.id === variantId) ?? null;
   const shownVariant =
-    (activeShape ? (selected && hasShape(selected, activeShape) ? selected : sizes.find((v) => hasShape(v, activeShape))) : undefined) ??
+    (onModel ? (selected && hasModel(selected) ? selected : sizes.find(hasModel)) : undefined) ??
     selected ??
     sizes.find((v) => v.imageVersion) ??
     sizes[0];
   const inBag = selected ? bagQtyOf(selected.id) : 0;
-  const anglesHere = activeShape ? ANGLES.filter((a) => !!shownVariant.models?.[slotOf(activeShape, a)]) : [];
+  const anglesHere = onModel ? ANGLES.filter((a) => !!shownVariant.models?.[slotOf(a)]) : [];
   const activeAngle: Angle = anglesHere.includes(angle) ? angle : anglesHere[0] ?? 'front';
 
   const pickColor = (c: string) => {
@@ -650,7 +642,7 @@ function ProductDetail({ product, onAdd, bagQtyOf, whatsapp, fit, onOpenFit }: {
     <div className="detail">
       <div className="detail-media">
         <div className="detail-img">
-          <ProductImage variant={shownVariant} name={product.name} eager bodyType={activeShape} angle={activeAngle} />
+          <ProductImage variant={shownVariant} name={product.name} eager onModel={onModel} angle={activeAngle} />
           {anglesHere.length > 1 && (
             <div className="angle-tabs" role="group" aria-label="View angle">
               {anglesHere.map((a) => (
@@ -667,34 +659,14 @@ function ProductDetail({ product, onAdd, bagQtyOf, whatsapp, fit, onOpenFit }: {
             </div>
           )}
         </div>
-        {fit.bodyType && !shapes.includes(fit.bodyType) && (
-          <p className="shape-note">
-            A {BODY_TYPE_INFO[fit.bodyType].label.toLowerCase()} model photo for this colour is not added yet, so you
-            are seeing the product photo. Your size is still marked below.
-          </p>
-        )}
-        {shapes.length > 0 && (
-          <div className="shape-row" role="group" aria-label="See it on a model">
-            <span className="shape-label">See it on</span>
-            <button
-              type="button"
-              className={`shape ${!activeShape ? 'on' : ''}`}
-              aria-pressed={!activeShape}
-              onClick={() => setShape(undefined)}
-            >
+        {modelHere && (
+          <div className="shape-row" role="group" aria-label="Photo type">
+            <button type="button" className={`shape ${!onModel ? 'on' : ''}`} aria-pressed={!onModel} onClick={() => setShowModel(false)}>
               Product
             </button>
-            {shapes.map((b) => (
-              <button
-                key={b}
-                type="button"
-                className={`shape ${activeShape === b ? 'on' : ''}`}
-                aria-pressed={activeShape === b}
-                onClick={() => setShape(b)}
-              >
-                {BODY_TYPE_INFO[b].label}
-              </button>
-            ))}
+            <button type="button" className={`shape ${onModel ? 'on' : ''}`} aria-pressed={onModel} onClick={() => setShowModel(true)}>
+              On model
+            </button>
           </div>
         )}
       </div>
@@ -1054,7 +1026,6 @@ function Confirmation({ order, whatsapp, onContinue }: { order: PlacedOrder; wha
 }
 
 function FitPanel({ fit, onSave }: { fit: FitProfile; onSave: (f: FitProfile) => void }) {
-  const [bodyType, setBodyType] = useState<BodyType | undefined>(fit.bodyType);
   const [underbust, setUnderbust] = useState('');
   const [bust, setBust] = useState('');
   const [hip, setHip] = useState('');
@@ -1077,24 +1048,6 @@ function FitPanel({ fit, onSave }: { fit: FitProfile; onSave: (f: FitProfile) =>
     <div className="fit">
       <h2>Find my fit</h2>
       <p className="fit-lead">Saved only on this phone. We never ask for photos of you.</p>
-
-      <fieldset className="opt">
-        <legend>Your body shape</legend>
-        <div className="shape-grid">
-          {BODY_TYPES.map((b) => (
-            <button
-              key={b}
-              type="button"
-              className={`shape-card ${bodyType === b ? 'on' : ''}`}
-              aria-pressed={bodyType === b}
-              onClick={() => setBodyType(bodyType === b ? undefined : b)}
-            >
-              <strong>{BODY_TYPE_INFO[b].label}</strong>
-              <span>{BODY_TYPE_INFO[b].hint}</span>
-            </button>
-          ))}
-        </div>
-      </fieldset>
 
       <fieldset className="opt">
         <legend>Size finder</legend>
@@ -1147,7 +1100,6 @@ function FitPanel({ fit, onSave }: { fit: FitProfile; onSave: (f: FitProfile) =>
           className="btn wide"
           onClick={() =>
             onSave({
-              bodyType,
               braSize: braSize.replace(/\s+/g, '') || undefined,
               briefSize: briefSize || undefined,
             })
@@ -1155,7 +1107,7 @@ function FitPanel({ fit, onSave }: { fit: FitProfile; onSave: (f: FitProfile) =>
         >
           Save my fit
         </button>
-        {(fit.bodyType || fit.braSize || fit.briefSize) && (
+        {(fit.braSize || fit.briefSize) && (
           <button type="button" className="btn btn-ghost wide" onClick={() => onSave({})}>
             Clear my fit
           </button>

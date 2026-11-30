@@ -1035,11 +1035,6 @@ h3 {
   gap: 6px;
   justify-content: center;
 }
-.shape-label {
-  color: var(--muted);
-  font-size: 0.88rem;
-  margin-right: 2px;
-}
 .shape {
   min-height: 36px;
   padding: 0 12px;
@@ -1092,38 +1087,6 @@ button.size-help {
 .fit-lead {
   margin: 4px 0 18px;
   color: var(--muted);
-}
-.shape-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-@media (min-width: 760px) {
-  .shape-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-.shape-card {
-  display: grid;
-  gap: 2px;
-  text-align: left;
-  padding: 12px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--blush);
-  background: var(--white);
-}
-.shape-card strong {
-  color: var(--wine);
-}
-.shape-card span {
-  font-size: 0.82rem;
-  color: var(--muted);
-  line-height: 1.35;
-}
-.shape-card.on {
-  border-color: var(--wine);
-  box-shadow: inset 0 0 0 1px var(--wine);
-  background: color-mix(in srgb, var(--wine) 6%, var(--white));
 }
 .hint.first {
   margin: 0 0 10px;
@@ -1190,16 +1153,6 @@ button.size-help {
     padding: 0 10px;
     font-size: 0.82rem;
   }
-}
-
-.shape-note {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: var(--r-md);
-  background: var(--white);
-  color: var(--muted);
-  font-size: 0.88rem;
-  line-height: 1.45;
 }
 
 .angle-tabs {

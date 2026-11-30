@@ -11,7 +11,8 @@ type DB = {
 export type ShopOrderStatus = 'new' | 'confirmed' | 'shipped' | 'delivered' | 'cancelled';
 const ORDER_STATUSES: ShopOrderStatus[] = ['new', 'confirmed', 'shipped', 'delivered', 'cancelled'];
 
-export const BODY_TYPES = ['slim', 'medium', 'curvy', 'plus'] as const;
+/** One general model only (medium build); faisal asked to drop Slim/Curvy/Plus. */
+export const BODY_TYPES = ['medium'] as const;
 export type BodyType = (typeof BODY_TYPES)[number];
 /** Model photo slot: "<body type>" is the front view, "<body type>-back" / "<body type>-side" the other angles. */
 export const MODEL_ANGLES = ['front', 'back', 'side'] as const;
@@ -52,10 +53,7 @@ const AI_MODEL = '@cf/black-forest-labs/flux-2-klein-9b';
 const AI_DAILY_CAP = 30;
 
 const BODY_PROMPT: Record<BodyType, string> = {
-  slim: 'a slim, petite build with a narrow frame',
   medium: 'an average, medium build',
-  curvy: 'a curvy hourglass figure with a fuller bust and hips',
-  plus: 'a plus-size, full figure',
 };
 const ANGLE_PROMPT: Record<'front' | 'back' | 'side', string> = {
   front: 'Front view, facing the camera.',
@@ -215,7 +213,7 @@ interface CatalogVariant {
   price: number;
   inStock: boolean;
   imageVersion: string | null;
-  /** Model photo versions by body type, e.g. { curvy: '2026-11-30 22:00:00' } */
+  /** Model photo versions by slot, e.g. { medium: '2026-11-30 22:00:00' } */
   models: Record<string, string>;
 }
 

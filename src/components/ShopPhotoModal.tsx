@@ -37,14 +37,9 @@ async function resizeToJpeg(file: File, maxSide = 1000, quality = 0.82): Promise
   }
 }
 
-const BODY_TYPES: Array<{ id: 'slim' | 'medium' | 'curvy' | 'plus'; label: string }> = [
-  { id: 'slim', label: 'Slim' },
-  { id: 'medium', label: 'Medium' },
-  { id: 'curvy', label: 'Curvy' },
-  { id: 'plus', label: 'Plus' },
-];
+/** One general model (medium build). Slots: "medium" (front), "medium-back", "medium-side". */
+const BODY_TYPES: Array<{ id: 'medium'; label: string }> = [{ id: 'medium', label: 'Model' }];
 
-/** One tile per body shape: the shop shows this photo to customers who picked that shape. */
 const ANGLES: Array<{ id: 'front' | 'back' | 'side'; label: string }> = [
   { id: 'front', label: 'Front' },
   { id: 'back', label: 'Back' },
@@ -164,9 +159,9 @@ function ModelPhotos({ product, onNotify }: { product: Product; onNotify: ShopPh
 
   return (
     <div className="mt-5">
-      <p className="text-sm font-semibold text-[#2B1D1B]">Model photos by body shape</p>
+      <p className="text-sm font-semibold text-[#2B1D1B]">Model photos</p>
       <p className="text-[11px] text-[#6E5A56] mt-0.5">
-        Optional. Customers who choose a body shape in "My fit" see these front, back and side photos.
+        Optional. One general model in front, back and side. Customers see these with the "On model" button in the shop.
       </p>
       <div className="mt-2 rounded-lg bg-[#FAF7F4] border border-[#E9DFD9] p-2.5">
         <p className="text-[11px] text-[#6E5A56]">
