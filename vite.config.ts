@@ -58,7 +58,7 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/shop/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -96,6 +96,18 @@ export default defineConfig(() => {
           navigateFallback: 'index.html',
         },
       }),
+      // The shop page is not the POS app: drop the POS install manifest from it.
+      {
+        name: 'shop-without-pos-manifest',
+        apply: 'build',
+        closeBundle(): void {
+          const shopHtml = path.resolve(__dirname, 'dist/shop.html');
+          if (fs.existsSync(shopHtml)) {
+            const html = fs.readFileSync(shopHtml, 'utf8');
+            fs.writeFileSync(shopHtml, html.replace(/<link rel="manifest"[^>]*>/g, ''));
+          }
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
@@ -115,6 +127,14 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          shop: path.resolve(__dirname, 'shop.html'),
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

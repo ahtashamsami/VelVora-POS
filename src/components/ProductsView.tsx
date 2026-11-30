@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Edit2, Lock, Minus, Plus, Search, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Edit2, Globe, ImagePlus, Lock, Minus, Plus, Search, Trash2, X } from 'lucide-react';
+import { ShopPhotoModal } from './ShopPhotoModal.tsx';
+import { buildApiUrl } from '../lib/api.ts';
 import { tryOfflineLogin } from '../lib/offlineSession.ts';
 import { ScanButton } from './ScanButton.tsx';
 import {
@@ -73,6 +75,7 @@ export function ProductsView({
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [shopProduct, setShopProduct] = useState<Product | null>(null);
 
   const categories = useMemo(() => {
     const s = new Set<string>(['All', ...DEFAULT_CATEGORIES]);
@@ -343,9 +346,28 @@ export function ProductsView({
                   return (
                     <tr key={p.id} className="hover:bg-[#FAF7F4]/70 transition-colors">
                       <td className="py-3 px-4">
-                        <div className="font-medium text-[#2B1D1B]">{p.name}</div>
+                        <div className="flex items-center gap-2.5">
+                        {p.imageVersion ? (
+                          <img
+                            src={buildApiUrl(`/api/shop/image/${p.id}?v=${encodeURIComponent(p.imageVersion)}`)}
+                            alt=""
+                            loading="lazy"
+                            className="w-9 h-11 rounded-md object-cover border border-[#E9DFD9] shrink-0"
+                          />
+                        ) : null}
+                        <div className="min-w-0">
+                        <div className="font-medium text-[#2B1D1B] flex items-center gap-1.5">
+                          {p.name}
+                          {p.onlineVisible === false && (
+                            <span className="text-[10px] font-semibold text-[#6E5A56] bg-[#FAF7F4] border border-[#E9DFD9] rounded px-1.5 py-0.5">
+                              Hidden online
+                            </span>
+                          )}
+                        </div>
                         <div className="text-xs text-[#6E5A56] mt-0.5">
                           <span className="font-mono">{p.sku}</span> · {p.category} · {p.size} · {p.color}
+                        </div>
+                        </div>
                         </div>
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums font-medium text-[#2B1D1B] whitespace-nowrap">
@@ -394,6 +416,15 @@ export function ProductsView({
                       {isAdmin && (
                         <td className="py-3 px-4 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setShopProduct(p)}
+                              aria-label={`Online shop photo for ${p.name}`}
+                              title="Online shop photo"
+                              className="w-9 h-9 rounded-lg hover:bg-[#FAF7F4] inline-flex items-center justify-center text-[#6E5A56] hover:text-[#6B1E33] cursor-pointer"
+                            >
+                              {p.imageVersion ? <Globe className="w-4 h-4" /> : <ImagePlus className="w-4 h-4" />}
+                            </button>
                             <button
                               type="button"
                               onClick={() => openEditModal(p)}
@@ -645,6 +676,15 @@ export function ProductsView({
             </form>
           </div>
         </div>
+      )}
+
+      {shopProduct && (
+        <ShopPhotoModal
+          product={shopProduct}
+          onClose={() => setShopProduct(null)}
+          onSaved={onRefresh}
+          onNotify={onNotify}
+        />
       )}
 
       {/* Delete Confirmation Modal with Password Verification */}

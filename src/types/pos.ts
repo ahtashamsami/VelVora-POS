@@ -287,6 +287,10 @@ export interface Product {
   lowStockThreshold: number;
   createdAt: string;
   updatedAt: string;
+  /** Shown in the online shop (default true). */
+  onlineVisible?: boolean;
+  /** Set when the product has a shop photo; changes when the photo changes. */
+  imageVersion?: string | null;
 }
 
 export interface Customer {
@@ -506,7 +510,8 @@ export type AuditLogAction =
   | 'staff_resigned'
   | 'staff_deleted'
   | 'salary_released'
-  | 'settings_updated';
+  | 'settings_updated'
+  | 'online_order_cancelled';
 
 export interface AuditLogEntry {
   id: number;

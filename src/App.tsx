@@ -17,6 +17,7 @@ import {
   Users,
   X,
   Fingerprint,
+  Globe,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -65,6 +66,7 @@ import { ReturnsView } from './components/ReturnsView.tsx';
 import { CustomersView } from './components/CustomersView.tsx';
 import { StaffView } from './components/StaffView.tsx';
 import { AuditLogView } from './components/AuditLogView.tsx';
+import { OnlineOrdersView } from './components/OnlineOrdersView.tsx';
 import { PrinterAndHostingView } from './components/PrinterAndHostingView.tsx';
 import { ThermalReceipt } from './components/ThermalReceipt.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
@@ -98,6 +100,7 @@ type NavTab =
   | 'returns'
   | 'hold'
   | 'history'
+  | 'online-orders'
   | 'customers'
   | 'staff'
   | 'audit-log'
@@ -116,6 +119,7 @@ const TAB_ORDER: NavTab[] = [
   'returns',
   'hold',
   'history',
+  'online-orders',
   'customers',
   'staff',
   'audit-log',
@@ -127,7 +131,7 @@ function resolveDefaultTab(u: AuthUser): NavTab {
   if (hasPerm(u, 'dashboard') && (tier === 'owner' || tier === 'manager')) return 'dashboard';
   if (hasPerm(u, 'new-sale')) return 'new-sale';
   for (const tab of TAB_ORDER) {
-    if (hasPerm(u, tab)) return tab;
+    if (tab !== 'online-orders' && hasPerm(u, tab)) return tab;
   }
   return 'new-sale';
 }
@@ -162,6 +166,24 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [switchAccountOpen, setSwitchAccountOpen] = useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
+
+  // New online shop orders (badge on the Online Orders tab)
+  const [newOnlineOrders, setNewOnlineOrders] = useState(0);
+  const canSeeOnlineOrders = !!user && (hasPerm(user, 'manage-bills') || hasPerm(user, 'new-sale'));
+  const refreshOnlineOrderCount = useCallback(async () => {
+    try {
+      const data = await apiRequest<{ counts: Record<string, number> }>('/api/online-orders?status=new');
+      setNewOnlineOrders(Number(data.counts?.new || 0));
+    } catch {
+      // offline or no permission: keep last count
+    }
+  }, []);
+  useEffect(() => {
+    if (!canSeeOnlineOrders) return;
+    void refreshOnlineOrderCount();
+    const t = setInterval(() => void refreshOnlineOrderCount(), 60_000);
+    return () => clearInterval(t);
+  }, [canSeeOnlineOrders, refreshOnlineOrderCount]);
 
   // Core App Data
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
@@ -637,6 +659,14 @@ export default function App() {
     { id: 'returns', label: 'Returns (7-Day)', shortLabel: 'Returns', icon: RotateCcw, allowed: canReturns },
     { id: 'hold', label: 'Hold Bills', shortLabel: 'Hold', icon: Clock, allowed: canHold, count: holdCount },
     { id: 'history', label: 'Bill History', shortLabel: 'History', icon: History, allowed: canHistory },
+    {
+      id: 'online-orders',
+      label: 'Online Orders',
+      shortLabel: 'Online',
+      icon: Globe,
+      allowed: canManageBills || canNewSale,
+      count: newOnlineOrders,
+    },
     { id: 'customers', label: 'Customers & Credit', shortLabel: 'Clients', icon: Users, allowed: canCustomers },
     { id: 'staff', label: 'Staff & Payroll', shortLabel: 'Staff', icon: UserCog, allowed: canStaff },
     { id: 'audit-log', label: 'Audit Log', shortLabel: 'Audit', icon: ShieldCheck, allowed: canAuditLog },
@@ -1006,6 +1036,18 @@ export default function App() {
               onQueuePrint={handleDirectPrintForBill}
               onRefresh={loadWorkspaceData}
               onNotify={notify}
+            />
+          )}
+
+          {effectiveTab === 'online-orders' && (canManageBills || canNewSale) && (
+            <OnlineOrdersView
+              currency={settings.currencySymbol || 'Rs.'}
+              canEditSettings={user.role === 'admin' || canManageBills}
+              onNotify={notify}
+              onChanged={() => {
+                void refreshOnlineOrderCount();
+                void loadWorkspaceData();
+              }}
             />
           )}
 
