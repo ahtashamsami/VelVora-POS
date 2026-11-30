@@ -11,6 +11,8 @@ type DB = {
 export type ShopOrderStatus = 'new' | 'confirmed' | 'shipped' | 'delivered' | 'cancelled';
 const ORDER_STATUSES: ShopOrderStatus[] = ['new', 'confirmed', 'shipped', 'delivered', 'cancelled'];
 
+export const BODY_TYPES = ['slim', 'medium', 'curvy', 'plus'] as const;
+export type BodyType = (typeof BODY_TYPES)[number];
 const MAX_IMAGE_CHARS = 900_000; // ~650 KB of JPEG after base64
 const MAX_ITEMS_PER_ORDER = 20;
 const MAX_QTY_PER_ITEM = 10;
@@ -58,6 +60,16 @@ export async function ensureShopSchema(db: DB): Promise<void> {
           mime TEXT NOT NULL,
           data TEXT NOT NULL,
           updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )`
+      ),
+      db.prepare(
+        `CREATE TABLE IF NOT EXISTS product_model_images (
+          product_id INTEGER NOT NULL,
+          body_type TEXT NOT NULL,
+          mime TEXT NOT NULL,
+          data TEXT NOT NULL,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+          PRIMARY KEY (product_id, body_type)
         )`
       ),
       db.prepare(
@@ -165,6 +177,8 @@ interface CatalogVariant {
   price: number;
   inStock: boolean;
   imageVersion: string | null;
+  /** Model photo versions by body type, e.g. { curvy: '2026-11-30 22:00:00' } */
+  models: Partial<Record<BodyType, string>>;
 }
 
 interface CatalogProduct {
@@ -193,6 +207,14 @@ async function loadCatalog(db: DB): Promise<CatalogProduct[]> {
         ORDER BY p.category ASC, p.name ASC, p.id ASC`
     )
     .all();
+  const modelRows = await db.prepare('SELECT product_id, body_type, updated_at FROM product_model_images').all();
+  const modelsById = new Map<number, Partial<Record<BodyType, string>>>();
+  for (const m of modelRows.results as Array<Record<string, unknown>>) {
+    const id = Number(m.product_id);
+    const map = modelsById.get(id) ?? {};
+    map[String(m.body_type) as BodyType] = String(m.updated_at);
+    modelsById.set(id, map);
+  }
   const groups = new Map<string, CatalogProduct>();
   for (const r of rows.results as Array<Record<string, unknown>>) {
     const name = String(r.name);
@@ -211,6 +233,7 @@ async function loadCatalog(db: DB): Promise<CatalogProduct[]> {
       price: Number(r.retail_price),
       inStock: Number(r.stock) > 0,
       imageVersion: r.image_updated_at ? String(r.image_updated_at) : null,
+      models: modelsById.get(Number(r.id)) ?? {},
     });
   }
   return [...groups.values()];
@@ -293,6 +316,19 @@ export async function handleShopPublic(
         // URLs carry ?v=<updated_at>, so a new photo gets a new URL.
         'Cache-Control': 'public, max-age=604800, immutable',
       },
+    });
+  }
+
+  const modelImgMatch = path.match(/^\/api\/shop\/model-image\/(\d+)\/([a-z]+)$/);
+  if (method === 'GET' && modelImgMatch) {
+    const row = await db
+      .prepare('SELECT mime, data FROM product_model_images WHERE product_id = ? AND body_type = ?')
+      .bind(Number(modelImgMatch[1]), modelImgMatch[2])
+      .first();
+    if (!row) return new Response('Not found', { status: 404 });
+    const bin = Uint8Array.from(atob(String(row.data)), (c) => c.charCodeAt(0));
+    return new Response(bin, {
+      headers: { 'Content-Type': String(row.mime), 'Cache-Control': 'public, max-age=604800, immutable' },
     });
   }
 
@@ -496,8 +532,10 @@ export async function handleShopAdmin(
   const isOrders = path === '/api/online-orders' || path.startsWith('/api/online-orders/');
   const isSettings = path === '/api/shop-admin/settings';
   const imageMatch = path.match(/^\/api\/products\/(\d+)\/image$/);
+  const modelMatch = path.match(/^\/api\/products\/(\d+)\/model-image\/([a-z]+)$/);
+  const mediaMatch = path.match(/^\/api\/products\/(\d+)\/shop-media$/);
   const onlineMatch = path.match(/^\/api\/products\/(\d+)\/online$/);
-  if (!isOrders && !isSettings && !imageMatch && !onlineMatch) return null;
+  if (!isOrders && !isSettings && !imageMatch && !onlineMatch && !modelMatch && !mediaMatch) return null;
   await ensureShopSchema(db);
 
   const canOrders = deps.can('manage-bills') || deps.can('new-sale');
@@ -669,11 +707,46 @@ export async function handleShopAdmin(
     }
   }
 
-  if (imageMatch) {
+  if (mediaMatch && method === 'GET') {
     if (!deps.can('manage-products')) return deny();
-    const productId = Number(imageMatch[1]);
+    const productId = Number(mediaMatch[1]);
+    const main = await db.prepare('SELECT updated_at FROM product_images WHERE product_id = ?').bind(productId).first();
+    const models = await db
+      .prepare('SELECT body_type, updated_at FROM product_model_images WHERE product_id = ?')
+      .bind(productId)
+      .all();
+    return respond({
+      imageVersion: main ? String(main.updated_at) : null,
+      models: Object.fromEntries(
+        (models.results as Array<{ body_type: string; updated_at: string }>).map((r) => [r.body_type, r.updated_at])
+      ),
+    });
+  }
+
+  if (imageMatch || modelMatch) {
+    if (!deps.can('manage-products')) return deny();
+    const productId = Number((imageMatch ?? modelMatch)![1]);
+    const bodyType = modelMatch ? (modelMatch[2] as BodyType) : null;
+    if (bodyType && !BODY_TYPES.includes(bodyType)) return respond({ error: 'Unknown body type.' }, 400);
+
+    // A photo belongs to every size of this product + colour, so the owner uploads once.
+    const siblings = await db
+      .prepare(
+        'SELECT id FROM products WHERE name = (SELECT name FROM products WHERE id = ?) AND color = (SELECT color FROM products WHERE id = ?)'
+      )
+      .bind(productId, productId)
+      .all();
+    const ids = (siblings.results as Array<{ id: number }>).map((r) => Number(r.id));
+    if (ids.length === 0) return respond({ error: 'Product not found.' }, 404);
+
     if (method === 'DELETE') {
-      await db.prepare('DELETE FROM product_images WHERE product_id = ?').bind(productId).run();
+      await db.batch(
+        ids.map((pid) =>
+          bodyType
+            ? db.prepare('DELETE FROM product_model_images WHERE product_id = ? AND body_type = ?').bind(pid, bodyType)
+            : db.prepare('DELETE FROM product_images WHERE product_id = ?').bind(pid)
+        )
+      );
       return respond({ ok: true });
     }
     if (method === 'PUT') {
@@ -687,24 +760,21 @@ export async function handleShopAdmin(
       const m = dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
       if (!m) return respond({ error: 'Please choose a JPG, PNG or WEBP photo.' }, 400);
       if (m[2].length > MAX_IMAGE_CHARS) return respond({ error: 'Photo is too large.' }, 413);
-      const exists = await db.prepare('SELECT id, name FROM products WHERE id = ?').bind(productId).first();
-      if (!exists) return respond({ error: 'Product not found.' }, 404);
-      // Same photo for every size of this product+colour, so the owner uploads once.
-      const siblings = await db
-        .prepare(
-          'SELECT id FROM products WHERE name = (SELECT name FROM products WHERE id = ?) AND color = (SELECT color FROM products WHERE id = ?)'
-        )
-        .bind(productId, productId)
-        .all();
-      const ids = (siblings.results as Array<{ id: number }>).map((r) => Number(r.id));
       await db.batch(
         ids.map((pid) =>
-          db
-            .prepare(
-              `INSERT INTO product_images (product_id, mime, data, updated_at) VALUES (?, ?, ?, datetime('now'))
-               ON CONFLICT(product_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at`
-            )
-            .bind(pid, m[1], m[2])
+          bodyType
+            ? db
+                .prepare(
+                  `INSERT INTO product_model_images (product_id, body_type, mime, data, updated_at) VALUES (?, ?, ?, ?, datetime('now'))
+                   ON CONFLICT(product_id, body_type) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at`
+                )
+                .bind(pid, bodyType, m[1], m[2])
+            : db
+                .prepare(
+                  `INSERT INTO product_images (product_id, mime, data, updated_at) VALUES (?, ?, ?, datetime('now'))
+                   ON CONFLICT(product_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at`
+                )
+                .bind(pid, m[1], m[2])
         )
       );
       return respond({ ok: true, appliedTo: ids });

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Loader2, Trash2, X } from 'lucide-react';
 import { apiRequest, buildApiUrl } from '../lib/api.ts';
 import type { Product } from '../types/pos.ts';
@@ -35,6 +35,113 @@ async function resizeToJpeg(file: File, maxSide = 1000, quality = 0.82): Promise
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+const BODY_TYPES: Array<{ id: 'slim' | 'medium' | 'curvy' | 'plus'; label: string }> = [
+  { id: 'slim', label: 'Slim' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'curvy', label: 'Curvy' },
+  { id: 'plus', label: 'Plus' },
+];
+
+/** One tile per body shape: the shop shows this photo to customers who picked that shape. */
+function ModelPhotos({ product, onNotify }: { product: Product; onNotify: ShopPhotoModalProps['onNotify'] }) {
+  const [models, setModels] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const target = useRef<string | null>(null);
+
+  useEffect(() => {
+    apiRequest<{ models: Record<string, string> }>(`/api/products/${product.id}/shop-media`)
+      .then((d) => setModels(d.models || {}))
+      .catch(() => undefined);
+  }, [product.id]);
+
+  const upload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const type = target.current;
+    if (!file || !type) return;
+    setBusy(type);
+    try {
+      const dataUrl = await resizeToJpeg(file);
+      await apiRequest(`/api/products/${product.id}/model-image/${type}`, { method: 'PUT', body: { dataUrl } });
+      setModels((m) => ({ ...m, [type]: String(Date.now()) }));
+      onNotify('Model photo saved.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Could not save the photo.', 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async (type: string) => {
+    setBusy(type);
+    try {
+      await apiRequest(`/api/products/${product.id}/model-image/${type}`, { method: 'DELETE' });
+      setModels((m) => {
+        const next = { ...m };
+        delete next[type];
+        return next;
+      });
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Could not remove the photo.', 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="mt-5">
+      <p className="text-sm font-semibold text-[#2B1D1B]">Model photos by body shape</p>
+      <p className="text-[11px] text-[#6E5A56] mt-0.5">
+        Optional. Customers who choose this body shape in "My fit" see this photo. Use only photos of models who agreed to it.
+      </p>
+      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => void upload(e)} />
+      <div className="grid grid-cols-4 gap-2 mt-2">
+        {BODY_TYPES.map((b) => {
+          const v = models[b.id];
+          return (
+            <div key={b.id} className="text-center">
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => {
+                  target.current = b.id;
+                  fileRef.current?.click();
+                }}
+                aria-label={`${v ? 'Change' : 'Add'} ${b.label} model photo`}
+                className="w-full aspect-[4/5] rounded-lg border border-dashed border-[#C9A9A6] bg-[#FAF7F4] overflow-hidden flex items-center justify-center cursor-pointer disabled:opacity-60"
+              >
+                {busy === b.id ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-[#6B1E33]" />
+                ) : v ? (
+                  <img
+                    src={buildApiUrl(`/api/shop/model-image/${product.id}/${b.id}?v=${encodeURIComponent(v)}`)}
+                    alt=""
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <ImagePlus className="w-4 h-4 text-[#6E5A56]" />
+                )}
+              </button>
+              <p className="text-[11px] font-medium text-[#2B1D1B] mt-1">{b.label}</p>
+              {v && (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => void remove(b.id)}
+                  className="text-[10px] text-[#B91C1C] cursor-pointer"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 export function ShopPhotoModal({ product, onClose, onSaved, onNotify }: ShopPhotoModalProps) {
@@ -113,7 +220,7 @@ export function ShopPhotoModal({ product, onClose, onSaved, onNotify }: ShopPhot
           {product.name} · {product.color} · {product.size}
         </p>
 
-        <div className="mt-4 aspect-[4/5] rounded-xl bg-[#FAF7F4] border border-[#E9DFD9] overflow-hidden flex items-center justify-center">
+        <div className="mt-4 h-56 rounded-xl bg-[#FAF7F4] border border-[#E9DFD9] overflow-hidden flex items-center justify-center">
           {preview ? (
             <img src={preview} alt={product.name} className="w-full h-full object-cover" />
           ) : (
@@ -149,6 +256,8 @@ export function ShopPhotoModal({ product, onClose, onSaved, onNotify }: ShopPhot
             </button>
           )}
         </div>
+
+        <ModelPhotos product={product} onNotify={onNotify} />
 
         <label className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-[#E9DFD9] px-3 py-2.5 cursor-pointer">
           <span className="text-sm text-[#2B1D1B]">Show in online shop</span>

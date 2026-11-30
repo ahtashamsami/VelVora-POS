@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import {
   formatRs,
   imageUrl,
+  modelImageUrl,
   shopApi,
   ShopApiError,
   whatsappLink,
@@ -11,6 +12,18 @@ import {
   type ShopVariant,
   type TrackedOrder,
 } from './api.ts';
+import {
+  BODY_TYPES,
+  BODY_TYPE_INFO,
+  braSizeFrom,
+  briefSizeFrom,
+  fitSummary,
+  isMySize,
+  loadFit,
+  saveFit,
+  type BodyType,
+  type FitProfile,
+} from './fit.ts';
 
 // ---------------------------------------------------------------------------
 // Bag (kept in localStorage so it survives a refresh)
@@ -89,16 +102,23 @@ function PetalMark({ fill = '#5E1A2E', inner = '#C98A97', bud = '#B8975A', class
   );
 }
 
-function ProductImage({ variant, name, eager }: { variant: ShopVariant; name: string; eager?: boolean }) {
-  const url = imageUrl(variant);
-  const [failed, setFailed] = useState(false);
-  if (url && !failed) {
+function ProductImage({ variant, name, eager, bodyType }: {
+  variant: ShopVariant;
+  name: string;
+  eager?: boolean;
+  bodyType?: BodyType;
+}) {
+  const modelUrl = bodyType ? modelImageUrl(variant, bodyType) : null;
+  const url = modelUrl ?? imageUrl(variant);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (url && failed !== url) {
     return (
       <img
+        key={url}
         src={url}
-        alt={`${name}, ${variant.color}`}
+        alt={modelUrl ? `${name}, ${variant.color}, on a ${BODY_TYPE_INFO[bodyType!].label.toLowerCase()} model` : `${name}, ${variant.color}`}
         loading={eager ? 'eager' : 'lazy'}
-        onError={() => setFailed(true)}
+        onError={() => setFailed(url)}
       />
     );
   }
@@ -187,6 +207,8 @@ export function ShopApp() {
   const [bag, setBag] = useState<BagLine[]>(loadBag);
   const [bagOpen, setBagOpen] = useState(false);
   const [trackOpen, setTrackOpen] = useState(false);
+  const [fit, setFit] = useState<FitProfile>(loadFit);
+  const [fitOpen, setFitOpen] = useState(false);
   const [view, setView] = useState<View>('shop');
   const [placed, setPlaced] = useState<PlacedOrder | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -296,6 +318,9 @@ export function ShopApp() {
           <span className="brand-word">VelVora</span>
         </button>
         <nav className="top-actions" aria-label="Shop">
+          <button type="button" className="fit-btn" onClick={() => setFitOpen(true)}>
+            {fitSummary(fit) ? 'My fit' : 'Find my fit'}
+          </button>
           <button type="button" className="link-btn hide-sm" onClick={() => setTrackOpen(true)}>
             Track order
           </button>
@@ -356,6 +381,23 @@ export function ShopApp() {
             </li>
           </ul>
 
+          <section className="fit-band" aria-label="Your fit">
+            {fitSummary(fit) ? (
+              <p>
+                Showing your fit: <strong>{fitSummary(fit)}</strong>. Your size is marked on each product, and model
+                photos match your body shape where we have them.
+              </p>
+            ) : (
+              <p>
+                Tell us your body shape and measurements. We will mark your size on every product and show photos on a
+                model with a shape like yours.
+              </p>
+            )}
+            <button type="button" className="btn btn-ghost" onClick={() => setFitOpen(true)}>
+              {fitSummary(fit) ? 'Change my fit' : 'Find my fit'}
+            </button>
+          </section>
+
           {settings?.announcement && <p className="announce">{settings.announcement}</p>}
           {settings && !settings.open && (
             <p className="announce closed">Online orders are paused right now. You can still message us on WhatsApp.</p>
@@ -405,7 +447,7 @@ export function ShopApp() {
             {catalog && shown.length > 0 && (
               <div className="grid">
                 {shown.map((p) => (
-                  <ProductCard key={p.key} product={p} onOpen={() => openProduct(p.key)} />
+                  <ProductCard key={p.key} product={p} bodyType={fit.bodyType} onOpen={() => openProduct(p.key)} />
                 ))}
               </div>
             )}
@@ -463,6 +505,11 @@ export function ShopApp() {
             product={openProductData}
             bagQtyOf={(id) => bag.find((l) => l.variantId === id)?.qty ?? 0}
             whatsapp={wa}
+            fit={fit}
+            onOpenFit={() => {
+              openProduct(null);
+              setFitOpen(true);
+            }}
             onAdd={(v, q) => {
               addToBag(v, q);
               openProduct(null);
@@ -487,6 +534,18 @@ export function ShopApp() {
         />
       </Sheet>
 
+      <Sheet open={fitOpen} onClose={() => setFitOpen(false)} label="Find my fit">
+        <FitPanel
+          fit={fit}
+          onSave={(next) => {
+            setFit(next);
+            saveFit(next);
+            setFitOpen(false);
+            setToast('Your fit is saved');
+          }}
+        />
+      </Sheet>
+
       <Sheet open={trackOpen} onClose={() => setTrackOpen(false)} label="Track your order">
         <TrackPanel />
       </Sheet>
@@ -501,15 +560,17 @@ export function ShopApp() {
 }
 
 // ---------------------------------------------------------------------------
-function ProductCard({ product, onOpen }: { product: ShopProduct; onOpen: () => void }) {
-  const cover = product.variants.find((v) => v.imageVersion && v.inStock) ?? product.variants.find((v) => v.imageVersion) ?? product.variants.find((v) => v.inStock) ?? product.variants[0];
+function ProductCard({ product, onOpen, bodyType }: { product: ShopProduct; onOpen: () => void; bodyType?: BodyType }) {
+  const cover =
+    (bodyType ? product.variants.find((v) => v.models?.[bodyType] && v.inStock) ?? product.variants.find((v) => v.models?.[bodyType]) : undefined) ??
+    product.variants.find((v) => v.imageVersion && v.inStock) ?? product.variants.find((v) => v.imageVersion) ?? product.variants.find((v) => v.inStock) ?? product.variants[0];
   const inStock = product.variants.some((v) => v.inStock);
   const colors = [...new Set(product.variants.map((v) => v.color))];
   const samePrice = product.variants.every((v) => v.price === product.price);
   return (
     <button type="button" className={`card ${inStock ? '' : 'sold'}`} onClick={onOpen}>
       <div className="card-img">
-        <ProductImage variant={cover} name={product.name} />
+        <ProductImage variant={cover} name={product.name} bodyType={bodyType} />
         {!inStock && <span className="badge">Sold out</span>}
       </div>
       <div className="card-body">
@@ -528,35 +589,75 @@ function ProductCard({ product, onOpen }: { product: ShopProduct; onOpen: () => 
   );
 }
 
-function ProductDetail({ product, onAdd, bagQtyOf, whatsapp }: {
+function ProductDetail({ product, onAdd, bagQtyOf, whatsapp, fit, onOpenFit }: {
   product: ShopProduct;
   onAdd: (v: ShopVariant, qty: number) => void;
   bagQtyOf: (variantId: number) => number;
   whatsapp: string;
+  fit: FitProfile;
+  onOpenFit: () => void;
 }) {
   const colors = [...new Set(product.variants.map((v) => v.color))];
-  const firstAvailable = product.variants.find((v) => v.inStock) ?? product.variants[0];
+  const mine = product.variants.find((v) => v.inStock && isMySize(v.size, fit));
+  const firstAvailable = mine ?? product.variants.find((v) => v.inStock) ?? product.variants[0];
   const [color, setColor] = useState(firstAvailable.color);
   const sizes = product.variants.filter((v) => v.color === color);
   const [variantId, setVariantId] = useState<number | null>(
-    sizes.find((v) => v.inStock)?.id ?? null
+    (sizes.find((v) => v.inStock && isMySize(v.size, fit)) ?? sizes.find((v) => v.inStock))?.id ?? null
   );
+  // Body shapes that have a model photo for this colour
+  const shapes = BODY_TYPES.filter((b) => sizes.some((v) => v.models?.[b]));
+  const [shape, setShape] = useState<BodyType | undefined>(
+    fit.bodyType && shapes.includes(fit.bodyType) ? fit.bodyType : undefined
+  );
+  const activeShape = shape && shapes.includes(shape) ? shape : undefined;
+  const hasMySizeHere = sizes.some((v) => isMySize(v.size, fit));
   const [qty, setQty] = useState(1);
   const selected = product.variants.find((v) => v.id === variantId) ?? null;
-  const shownVariant = selected ?? sizes.find((v) => v.imageVersion) ?? sizes[0];
+  const shownVariant =
+    (activeShape ? (selected?.models?.[activeShape] ? selected : sizes.find((v) => v.models?.[activeShape])) : undefined) ??
+    selected ??
+    sizes.find((v) => v.imageVersion) ??
+    sizes[0];
   const inBag = selected ? bagQtyOf(selected.id) : 0;
 
   const pickColor = (c: string) => {
     setColor(c);
     const next = product.variants.filter((v) => v.color === c);
-    setVariantId(next.find((v) => v.inStock)?.id ?? null);
+    setVariantId((next.find((v) => v.inStock && isMySize(v.size, fit)) ?? next.find((v) => v.inStock))?.id ?? null);
     setQty(1);
   };
 
   return (
     <div className="detail">
-      <div className="detail-img">
-        <ProductImage variant={shownVariant} name={product.name} eager />
+      <div className="detail-media">
+        <div className="detail-img">
+          <ProductImage variant={shownVariant} name={product.name} eager bodyType={activeShape} />
+        </div>
+        {shapes.length > 0 && (
+          <div className="shape-row" role="group" aria-label="See it on a model">
+            <span className="shape-label">See it on</span>
+            <button
+              type="button"
+              className={`shape ${!activeShape ? 'on' : ''}`}
+              aria-pressed={!activeShape}
+              onClick={() => setShape(undefined)}
+            >
+              Product
+            </button>
+            {shapes.map((b) => (
+              <button
+                key={b}
+                type="button"
+                className={`shape ${activeShape === b ? 'on' : ''}`}
+                aria-pressed={activeShape === b}
+                onClick={() => setShape(b)}
+              >
+                {BODY_TYPE_INFO[b].label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <div className="detail-info">
         <p className="detail-cat">{product.category}</p>
@@ -583,13 +684,18 @@ function ProductDetail({ product, onAdd, bagQtyOf, whatsapp }: {
         </fieldset>
 
         <fieldset className="opt">
-          <legend>Size</legend>
+          <legend>
+            Size
+            {fit.braSize || fit.briefSize ? (
+              <span>{hasMySizeHere ? 'Your size is marked' : `Your size (${[fit.braSize, fit.briefSize].filter(Boolean).join(' / ')}) is not in this colour`}</span>
+            ) : null}
+          </legend>
           <div className="sizes">
             {sizes.map((v) => (
               <button
                 key={v.id}
                 type="button"
-                className={`size ${v.id === variantId ? 'on' : ''}`}
+                className={`size ${v.id === variantId ? 'on' : ''} ${isMySize(v.size, fit) ? 'mine' : ''}`}
                 disabled={!v.inStock}
                 aria-pressed={v.id === variantId}
                 onClick={() => {
@@ -598,6 +704,7 @@ function ProductDetail({ product, onAdd, bagQtyOf, whatsapp }: {
                 }}
               >
                 {v.size}
+                {isMySize(v.size, fit) && <span className="sr"> (your size)</span>}
                 {!v.inStock && <span className="sr"> (sold out)</span>}
               </button>
             ))}
@@ -619,16 +726,21 @@ function ProductDetail({ product, onAdd, bagQtyOf, whatsapp }: {
             {selected ? 'Add to bag' : 'Choose a size'}
           </button>
         </div>
-        {whatsapp && (
-          <a
-            className="size-help"
-            href={whatsappLink(whatsapp, `Hi VelVora, I need help choosing a size for ${product.name}.`)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Not sure of your size? Ask on WhatsApp
-          </a>
-        )}
+        <div className="help-row">
+          <button type="button" className="size-help" onClick={onOpenFit}>
+            {fit.braSize || fit.briefSize ? 'Change my size' : 'Find my size'}
+          </button>
+          {whatsapp && (
+            <a
+              className="size-help"
+              href={whatsappLink(whatsapp, `Hi VelVora, I need help choosing a size for ${product.name}.`)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Ask on WhatsApp
+            </a>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -899,6 +1011,118 @@ function Confirmation({ order, whatsapp, onContinue }: { order: PlacedOrder; wha
         </button>
       </div>
     </main>
+  );
+}
+
+function FitPanel({ fit, onSave }: { fit: FitProfile; onSave: (f: FitProfile) => void }) {
+  const [bodyType, setBodyType] = useState<BodyType | undefined>(fit.bodyType);
+  const [underbust, setUnderbust] = useState('');
+  const [bust, setBust] = useState('');
+  const [hip, setHip] = useState('');
+  const [braSize, setBraSize] = useState(fit.braSize ?? '');
+  const [briefSize, setBriefSize] = useState(fit.briefSize ?? '');
+
+  const calcBra = underbust && bust ? braSizeFrom(Number(underbust), Number(bust)) : null;
+  const calcBrief = hip ? briefSizeFrom(Number(hip)) : null;
+  const braInvalid = !!underbust && !!bust && !calcBra;
+  const briefInvalid = !!hip && !calcBrief;
+
+  useEffect(() => {
+    if (calcBra) setBraSize(calcBra);
+  }, [calcBra]);
+  useEffect(() => {
+    if (calcBrief) setBriefSize(calcBrief);
+  }, [calcBrief]);
+
+  return (
+    <div className="fit">
+      <h2>Find my fit</h2>
+      <p className="fit-lead">Saved only on this phone. We never ask for photos of you.</p>
+
+      <fieldset className="opt">
+        <legend>Your body shape</legend>
+        <div className="shape-grid">
+          {BODY_TYPES.map((b) => (
+            <button
+              key={b}
+              type="button"
+              className={`shape-card ${bodyType === b ? 'on' : ''}`}
+              aria-pressed={bodyType === b}
+              onClick={() => setBodyType(bodyType === b ? undefined : b)}
+            >
+              <strong>{BODY_TYPE_INFO[b].label}</strong>
+              <span>{BODY_TYPE_INFO[b].hint}</span>
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="opt">
+        <legend>Size finder</legend>
+        <p className="hint first">
+          Use a soft measuring tape, in inches, over a light top or no bra. Keep the tape level and snug, not tight.
+        </p>
+        <div className="measure-grid">
+          <label>
+            Under your bust
+            <input inputMode="decimal" value={underbust} onChange={(e) => setUnderbust(e.target.value)} placeholder="e.g. 31" />
+            <small>Around your ribcage, just below the bust</small>
+          </label>
+          <label>
+            Around your bust
+            <input inputMode="decimal" value={bust} onChange={(e) => setBust(e.target.value)} placeholder="e.g. 35" />
+            <small>Around the fullest part</small>
+          </label>
+          <label>
+            Around your hips
+            <input inputMode="decimal" value={hip} onChange={(e) => setHip(e.target.value)} placeholder="e.g. 38" />
+            <small>Around the widest part, for briefs</small>
+          </label>
+        </div>
+        {braInvalid && <p className="error">Check the bust numbers. Around your bust should be bigger than under your bust.</p>}
+        {briefInvalid && <p className="error">Check the hip number. It should be between 28 and 60 inches.</p>}
+      </fieldset>
+
+      <div className="fit-result">
+        <label>
+          Bra size
+          <input value={braSize} onChange={(e) => setBraSize(e.target.value.toUpperCase())} placeholder="e.g. 34C" maxLength={6} />
+        </label>
+        <label>
+          Brief size
+          <select value={briefSize} onChange={(e) => setBriefSize(e.target.value)}>
+            <option value="">Not set</option>
+            {['S', 'M', 'L', 'XL', 'XXL'].map((z) => (
+              <option key={z} value={z}>
+                {z}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p className="hint">Sizes differ between brands. If a size feels unsure, ask us on WhatsApp before ordering.</p>
+
+      <div className="fit-actions">
+        <button
+          type="button"
+          className="btn wide"
+          onClick={() =>
+            onSave({
+              bodyType,
+              braSize: braSize.replace(/\s+/g, '') || undefined,
+              briefSize: briefSize || undefined,
+            })
+          }
+        >
+          Save my fit
+        </button>
+        {(fit.bodyType || fit.braSize || fit.briefSize) && (
+          <button type="button" className="btn btn-ghost wide" onClick={() => onSave({})}>
+            Clear my fit
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
