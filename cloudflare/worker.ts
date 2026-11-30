@@ -86,6 +86,8 @@ export interface Env {
   ECORZO_SETUP_PIN?: string;
   ALLOWED_ORIGINS?: string;
   APP_URL?: string;
+  /** Workers AI (free daily allowance), used to make AI model photos for the shop */
+  AI?: { run(model: string, input: unknown): Promise<unknown> };
 }
 
 const VALID_PERMISSION_SET = new Set<string>(ALL_PAGE_PERMISSIONS);
@@ -1118,6 +1120,7 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
     user: authUser,
     can: (perm) => hasPermission(authUser, perm as PagePermission),
     generateBillNumber,
+    ai: env.AI,
     audit: (p) =>
       recordAuditLog(db, { ...p, action: p.action as AuditLogAction, actor: authUser }),
   });

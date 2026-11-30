@@ -102,13 +102,28 @@ function PetalMark({ fill = '#5E1A2E', inner = '#C98A97', bud = '#B8975A', class
   );
 }
 
-function ProductImage({ variant, name, eager, bodyType }: {
+type Angle = 'front' | 'back' | 'side';
+const ANGLES: Angle[] = ['front', 'back', 'side'];
+const ANGLE_LABEL: Record<Angle, string> = { front: 'Front', back: 'Back', side: 'Side' };
+function slotOf(bodyType: BodyType, angle: Angle = 'front'): string {
+  return angle === 'front' ? bodyType : `${bodyType}-${angle}`;
+}
+function hasShape(v: ShopVariant, b: BodyType): boolean {
+  return ANGLES.some((a) => !!v.models?.[slotOf(b, a)]);
+}
+
+function ProductImage({ variant, name, eager, bodyType, angle = 'front' }: {
   variant: ShopVariant;
   name: string;
   eager?: boolean;
   bodyType?: BodyType;
+  angle?: Angle;
 }) {
-  const modelUrl = bodyType ? modelImageUrl(variant, bodyType) : null;
+  const modelUrl = bodyType
+    ? modelImageUrl(variant, slotOf(bodyType, angle)) ??
+      ANGLES.map((a) => modelImageUrl(variant, slotOf(bodyType, a))).find(Boolean) ??
+      null
+    : null;
   const url = modelUrl ?? imageUrl(variant);
   const [failed, setFailed] = useState<string | null>(null);
   if (url && failed !== url) {
@@ -116,7 +131,7 @@ function ProductImage({ variant, name, eager, bodyType }: {
       <img
         key={url}
         src={url}
-        alt={modelUrl ? `${name}, ${variant.color}, on a ${BODY_TYPE_INFO[bodyType!].label.toLowerCase()} model` : `${name}, ${variant.color}`}
+        alt={modelUrl ? `${name}, ${variant.color}, on a ${BODY_TYPE_INFO[bodyType!].label.toLowerCase()} model, ${angle} view` : `${name}, ${variant.color}`}
         loading={eager ? 'eager' : 'lazy'}
         onError={() => setFailed(url)}
       />
@@ -562,7 +577,7 @@ export function ShopApp() {
 // ---------------------------------------------------------------------------
 function ProductCard({ product, onOpen, bodyType }: { product: ShopProduct; onOpen: () => void; bodyType?: BodyType }) {
   const cover =
-    (bodyType ? product.variants.find((v) => v.models?.[bodyType] && v.inStock) ?? product.variants.find((v) => v.models?.[bodyType]) : undefined) ??
+    (bodyType ? product.variants.find((v) => hasShape(v, bodyType) && v.inStock) ?? product.variants.find((v) => hasShape(v, bodyType)) : undefined) ??
     product.variants.find((v) => v.imageVersion && v.inStock) ?? product.variants.find((v) => v.imageVersion) ?? product.variants.find((v) => v.inStock) ?? product.variants[0];
   const inStock = product.variants.some((v) => v.inStock);
   const colors = [...new Set(product.variants.map((v) => v.color))];
@@ -606,7 +621,8 @@ function ProductDetail({ product, onAdd, bagQtyOf, whatsapp, fit, onOpenFit }: {
     (sizes.find((v) => v.inStock && isMySize(v.size, fit)) ?? sizes.find((v) => v.inStock))?.id ?? null
   );
   // Body shapes that have a model photo for this colour
-  const shapes = BODY_TYPES.filter((b) => sizes.some((v) => v.models?.[b]));
+  const shapes = BODY_TYPES.filter((b) => sizes.some((v) => hasShape(v, b)));
+  const [angle, setAngle] = useState<Angle>('front');
   const [shape, setShape] = useState<BodyType | undefined>(
     fit.bodyType && shapes.includes(fit.bodyType) ? fit.bodyType : undefined
   );
@@ -615,11 +631,13 @@ function ProductDetail({ product, onAdd, bagQtyOf, whatsapp, fit, onOpenFit }: {
   const [qty, setQty] = useState(1);
   const selected = product.variants.find((v) => v.id === variantId) ?? null;
   const shownVariant =
-    (activeShape ? (selected?.models?.[activeShape] ? selected : sizes.find((v) => v.models?.[activeShape])) : undefined) ??
+    (activeShape ? (selected && hasShape(selected, activeShape) ? selected : sizes.find((v) => hasShape(v, activeShape))) : undefined) ??
     selected ??
     sizes.find((v) => v.imageVersion) ??
     sizes[0];
   const inBag = selected ? bagQtyOf(selected.id) : 0;
+  const anglesHere = activeShape ? ANGLES.filter((a) => !!shownVariant.models?.[slotOf(activeShape, a)]) : [];
+  const activeAngle: Angle = anglesHere.includes(angle) ? angle : anglesHere[0] ?? 'front';
 
   const pickColor = (c: string) => {
     setColor(c);
@@ -632,7 +650,22 @@ function ProductDetail({ product, onAdd, bagQtyOf, whatsapp, fit, onOpenFit }: {
     <div className="detail">
       <div className="detail-media">
         <div className="detail-img">
-          <ProductImage variant={shownVariant} name={product.name} eager bodyType={activeShape} />
+          <ProductImage variant={shownVariant} name={product.name} eager bodyType={activeShape} angle={activeAngle} />
+          {anglesHere.length > 1 && (
+            <div className="angle-tabs" role="group" aria-label="View angle">
+              {anglesHere.map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  className={`angle ${activeAngle === a ? 'on' : ''}`}
+                  aria-pressed={activeAngle === a}
+                  onClick={() => setAngle(a)}
+                >
+                  {ANGLE_LABEL[a]}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         {fit.bodyType && !shapes.includes(fit.bodyType) && (
           <p className="shape-note">

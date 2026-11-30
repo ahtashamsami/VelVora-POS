@@ -8,7 +8,8 @@ export interface ShopVariant {
   inStock: boolean;
   imageVersion: string | null;
   /** Model photo versions by body type */
-  models?: Partial<Record<'slim' | 'medium' | 'curvy' | 'plus', string>>;
+  /** Model photo versions by slot: "curvy" (front), "curvy-back", "curvy-side" */
+  models?: Record<string, string>;
 }
 
 export interface ShopProduct {
@@ -103,10 +104,10 @@ export function imageUrl(variant: ShopVariant): string | null {
   return `${API_BASE}/api/shop/image/${variant.id}?v=${encodeURIComponent(variant.imageVersion)}`;
 }
 
-export function modelImageUrl(variant: ShopVariant, bodyType: string): string | null {
-  const v = variant.models?.[bodyType as keyof NonNullable<ShopVariant['models']>];
+export function modelImageUrl(variant: ShopVariant, slot: string): string | null {
+  const v = variant.models?.[slot];
   if (!v) return null;
-  return `${API_BASE}/api/shop/model-image/${variant.id}/${bodyType}?v=${encodeURIComponent(v)}`;
+  return `${API_BASE}/api/shop/model-image/${variant.id}/${slot}?v=${encodeURIComponent(v)}`;
 }
 
 export function formatRs(n: number): string {

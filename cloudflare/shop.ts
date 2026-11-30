@@ -13,6 +13,12 @@ const ORDER_STATUSES: ShopOrderStatus[] = ['new', 'confirmed', 'shipped', 'deliv
 
 export const BODY_TYPES = ['slim', 'medium', 'curvy', 'plus'] as const;
 export type BodyType = (typeof BODY_TYPES)[number];
+/** Model photo slot: "<body type>" is the front view, "<body type>-back" / "<body type>-side" the other angles. */
+export const MODEL_ANGLES = ['front', 'back', 'side'] as const;
+export function isModelSlot(slot: string): boolean {
+  const [type, angle, extra] = slot.split('-');
+  return !extra && BODY_TYPES.includes(type as BodyType) && (angle === undefined || angle === 'back' || angle === 'side');
+}
 const MAX_IMAGE_CHARS = 900_000; // ~650 KB of JPEG after base64
 const MAX_ITEMS_PER_ORDER = 20;
 const MAX_QTY_PER_ITEM = 10;
@@ -40,6 +46,38 @@ function cleanStr(val: unknown, maxLen: number): string {
 
 function money(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+const AI_MODEL = '@cf/black-forest-labs/flux-2-klein-9b';
+const AI_DAILY_CAP = 30;
+
+const BODY_PROMPT: Record<BodyType, string> = {
+  slim: 'a slim, petite build with a narrow frame',
+  medium: 'an average, medium build',
+  curvy: 'a curvy hourglass figure with a fuller bust and hips',
+  plus: 'a plus-size, full figure',
+};
+const ANGLE_PROMPT: Record<'front' | 'back' | 'side', string> = {
+  front: 'Front view, facing the camera.',
+  back: 'Back view, photographed from behind, showing the back band, straps and hooks.',
+  side: 'Side profile view, turned 90 degrees.',
+};
+
+/** Prompt for an AI-generated (fictional) adult model wearing the reference product. */
+export function buildModelPrompt(p: {
+  bodyType: BodyType;
+  angle: 'front' | 'back' | 'side';
+  productName: string;
+  category: string;
+  color: string;
+}): string {
+  return [
+    'Professional e-commerce catalog photo for an intimate apparel shop.',
+    `A fictional adult woman with ${BODY_PROMPT[p.bodyType]} wears exactly the ${p.color} ${p.productName} (${p.category}) shown in the reference image, keeping its colour, fabric, straps and design unchanged.`,
+    ANGLE_PROMPT[p.angle],
+    'Standing upright in a natural, modest pose. Framed from the shoulders to mid-thigh, head out of frame.',
+    'Plain light warm-grey studio background, soft even lighting, sharp product detail, tasteful and non-explicit.',
+  ].join(' ');
 }
 
 let shopSchemaReady = false;
@@ -178,7 +216,7 @@ interface CatalogVariant {
   inStock: boolean;
   imageVersion: string | null;
   /** Model photo versions by body type, e.g. { curvy: '2026-11-30 22:00:00' } */
-  models: Partial<Record<BodyType, string>>;
+  models: Record<string, string>;
 }
 
 interface CatalogProduct {
@@ -208,11 +246,11 @@ async function loadCatalog(db: DB): Promise<CatalogProduct[]> {
     )
     .all();
   const modelRows = await db.prepare('SELECT product_id, body_type, updated_at FROM product_model_images').all();
-  const modelsById = new Map<number, Partial<Record<BodyType, string>>>();
+  const modelsById = new Map<number, Record<string, string>>();
   for (const m of modelRows.results as Array<Record<string, unknown>>) {
     const id = Number(m.product_id);
     const map = modelsById.get(id) ?? {};
-    map[String(m.body_type) as BodyType] = String(m.updated_at);
+    map[String(m.body_type)] = String(m.updated_at);
     modelsById.set(id, map);
   }
   const groups = new Map<string, CatalogProduct>();
@@ -319,7 +357,7 @@ export async function handleShopPublic(
     });
   }
 
-  const modelImgMatch = path.match(/^\/api\/shop\/model-image\/(\d+)\/([a-z]+)$/);
+  const modelImgMatch = path.match(/^\/api\/shop\/model-image\/(\d+)\/([a-z]+(?:-back|-side)?)$/);
   if (method === 'GET' && modelImgMatch) {
     const row = await db
       .prepare('SELECT mime, data FROM product_model_images WHERE product_id = ? AND body_type = ?')
@@ -516,6 +554,7 @@ export interface ShopAdminDeps {
   user: { id: number; displayName: string; role: string; permissions?: string[] };
   can: (perm: string) => boolean;
   generateBillNumber: (db: any) => Promise<string>;
+  ai?: { run(model: string, input: unknown): Promise<unknown> };
   audit: (p: { action: string; entityType: string; entityId?: number; entityLabel: string; details: string }) => Promise<void>;
 }
 
@@ -532,10 +571,11 @@ export async function handleShopAdmin(
   const isOrders = path === '/api/online-orders' || path.startsWith('/api/online-orders/');
   const isSettings = path === '/api/shop-admin/settings';
   const imageMatch = path.match(/^\/api\/products\/(\d+)\/image$/);
-  const modelMatch = path.match(/^\/api\/products\/(\d+)\/model-image\/([a-z]+)$/);
+  const modelMatch = path.match(/^\/api\/products\/(\d+)\/model-image\/([a-z]+(?:-back|-side)?)$/);
   const mediaMatch = path.match(/^\/api\/products\/(\d+)\/shop-media$/);
+  const generateMatch = path.match(/^\/api\/products\/(\d+)\/model-image\/([a-z]+(?:-back|-side)?)\/generate$/);
   const onlineMatch = path.match(/^\/api\/products\/(\d+)\/online$/);
-  if (!isOrders && !isSettings && !imageMatch && !onlineMatch && !modelMatch && !mediaMatch) return null;
+  if (!isOrders && !isSettings && !imageMatch && !onlineMatch && !modelMatch && !mediaMatch && !generateMatch) return null;
   await ensureShopSchema(db);
 
   const canOrders = deps.can('manage-bills') || deps.can('new-sale');
@@ -707,6 +747,65 @@ export async function handleShopAdmin(
     }
   }
 
+  if (generateMatch && method === 'POST') {
+    if (!deps.can('manage-products')) return deny();
+    const productId = Number(generateMatch[1]);
+    const slot = generateMatch[2];
+    if (!isModelSlot(slot)) return respond({ error: 'Unknown body type.' }, 400);
+    if (!deps.ai) return respond({ error: 'AI is not set up on this server.' }, 503);
+    const product = await db.prepare('SELECT name, category, color FROM products WHERE id = ?').bind(productId).first();
+    if (!product) return respond({ error: 'Product not found.' }, 404);
+    const photo = await db.prepare('SELECT mime, data FROM product_images WHERE product_id = ?').bind(productId).first();
+    if (!photo) return respond({ error: 'Add the main product photo first. The AI uses it to dress the model.' }, 400);
+
+    // Daily safety cap so the free AI allowance (and any overage) stays small.
+    const dayKey = `ai_count_${new Date().toISOString().slice(0, 10)}`;
+    const usedRow = await db.prepare('SELECT value FROM shop_settings WHERE key = ?').bind(dayKey).first();
+    if (Number(usedRow?.value || 0) >= AI_DAILY_CAP) {
+      return respond({ error: `Today's AI limit (${AI_DAILY_CAP} photos) is used up. Please try again tomorrow.` }, 429);
+    }
+    await db
+      .prepare(
+        "INSERT INTO shop_settings (key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1"
+      )
+      .bind(dayKey)
+      .run();
+
+    const [bodyType, angle = 'front'] = slot.split('-') as [BodyType, string?];
+    const prompt = buildModelPrompt({
+      bodyType,
+      angle: angle as 'front' | 'back' | 'side',
+      productName: String(product.name),
+      category: String(product.category),
+      color: String(product.color),
+    });
+    try {
+      const form = new FormData();
+      form.append('prompt', prompt);
+      form.append('width', '768');
+      form.append('height', '960');
+      const bin = Uint8Array.from(atob(String(photo.data)), (c) => c.charCodeAt(0));
+      form.append('input_image_0', new Blob([bin], { type: String(photo.mime) }), 'product');
+      const formResponse = new Response(form);
+      const out = (await deps.ai.run(AI_MODEL, {
+        multipart: { body: formResponse.body, contentType: formResponse.headers.get('content-type') },
+      })) as { image?: string };
+      if (!out?.image) return respond({ error: 'The AI did not return a photo. Please try again.' }, 502);
+      const mime = out.image.startsWith('iVBOR') ? 'image/png' : out.image.startsWith('UklG') ? 'image/webp' : 'image/jpeg';
+      return respond({ dataUrl: `data:${mime};base64,${out.image}` });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('AI model photo failed:', msg);
+      if (/limit|quota|neuron|429|capacity/i.test(msg)) {
+        return respond({ error: "Today's free AI limit is used up. Please try again tomorrow." }, 429);
+      }
+      if (/nsfw|safety|flagged|moderation|blocked/i.test(msg)) {
+        return respond({ error: 'The AI refused this photo. Try again, or upload a model photo yourself.' }, 422);
+      }
+      return respond({ error: 'The AI could not make this photo. Please try again.' }, 502);
+    }
+  }
+
   if (mediaMatch && method === 'GET') {
     if (!deps.can('manage-products')) return deny();
     const productId = Number(mediaMatch[1]);
@@ -726,8 +825,8 @@ export async function handleShopAdmin(
   if (imageMatch || modelMatch) {
     if (!deps.can('manage-products')) return deny();
     const productId = Number((imageMatch ?? modelMatch)![1]);
-    const bodyType = modelMatch ? (modelMatch[2] as BodyType) : null;
-    if (bodyType && !BODY_TYPES.includes(bodyType)) return respond({ error: 'Unknown body type.' }, 400);
+    const bodyType = modelMatch ? modelMatch[2] : null;
+    if (bodyType && !isModelSlot(bodyType)) return respond({ error: 'Unknown body type.' }, 400);
 
     // A photo belongs to every size of this product + colour, so the owner uploads once.
     const siblings = await db
