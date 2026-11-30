@@ -8,6 +8,7 @@ import {
   verifyPassword,
   verifySessionToken,
 } from './security.ts';
+import { ensureShopSchema, handleShopAdmin, handleShopPublic } from './shop.ts';
 import { generateBridgeScript } from '../server/bridgeTemplate.ts';
 import {
   ALL_PAGE_PERMISSIONS,
@@ -386,6 +387,8 @@ function mapProduct(row: Record<string, unknown>): Product {
     lowStockThreshold: Number(row.low_stock_threshold),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
+    onlineVisible: row.online_visible === undefined ? true : Number(row.online_visible) === 1,
+    imageVersion: row.image_updated_at ? String(row.image_updated_at) : null,
   };
 }
 
@@ -1098,12 +1101,27 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
   }
 
   // ==========================================================================
+  // ONLINE SHOP (public, no login)
+  // ==========================================================================
+  const shopPublic = await handleShopPublic(request, db, respond);
+  if (shopPublic) return shopPublic;
+
+  // ==========================================================================
   // ALL REMAINING ROUTES REQUIRE USER AUTHENTICATION
   // ==========================================================================
   const authUser = await resolveUserFromToken(extractBearerToken(request), env);
   if (!authUser) {
     return respond({ error: 'Authentication required' }, 401);
   }
+
+  const shopAdmin = await handleShopAdmin(request, db, respond, {
+    user: authUser,
+    can: (perm) => hasPermission(authUser, perm as PagePermission),
+    generateBillNumber,
+    audit: (p) =>
+      recordAuditLog(db, { ...p, action: p.action as AuditLogAction, actor: authUser }),
+  });
+  if (shopAdmin) return shopAdmin;
 
   if (method === 'GET' && path === '/api/auth/me') {
     return respond({ user: authUser });
@@ -1808,8 +1826,12 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
     }
 
     const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    await ensureShopSchema(db);
     const rows = await db
-      .prepare(`SELECT * FROM products ${where} ORDER BY name ASC`)
+      .prepare(
+        `SELECT products.*, (SELECT updated_at FROM product_images WHERE product_id = products.id) AS image_updated_at
+           FROM products ${where} ORDER BY name ASC`
+      )
       .bind(...params)
       .all();
 
@@ -2022,6 +2044,7 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
     if (!existing) return respond({ error: 'Product not found.' }, 404);
 
     await db.prepare('DELETE FROM products WHERE id = ?').bind(id).run();
+    await db.prepare('DELETE FROM product_images WHERE product_id = ?').bind(id).run().catch(() => undefined);
     await recordAuditLog(db, {
       action: 'product_deleted',
       entityType: 'product',
@@ -3470,6 +3493,11 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
   return respond({ error: 'API route not found.' }, 404);
 }
 
+function isShopHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return h === 'velvoraintimates.com' || h === 'www.velvoraintimates.com' || h === 'shop.velvoraintimates.com';
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -3485,6 +3513,12 @@ export default {
     }
 
     if (env.ASSETS) {
+      // The shop's own domains (velvoraintimates.com, www., shop.) open the shop at "/".
+      // pos.velvoraintimates.com and workers.dev keep the POS app.
+      if (url.pathname === '/' && isShopHost(url.hostname)) {
+        const shopUrl = new URL('/shop', url);
+        return env.ASSETS.fetch(new Request(shopUrl.toString(), request));
+      }
       return env.ASSETS.fetch(request);
     }
 
