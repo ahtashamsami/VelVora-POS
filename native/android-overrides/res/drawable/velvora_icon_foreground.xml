@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- VelVora mark, drawn as a vector so the launcher icon is sharp on every phone -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="24.56"
+        android:translateY="24.33"
+        android:scaleX="0.92"
+        android:scaleY="0.92">
+        <path android:fillColor="#6B1E33" android:pathData="M32,57 C23,46 9,31 11,9 C22,13 30.5,29 32,57 Z" />
+        <path android:fillColor="#6B1E33" android:pathData="M32,57 C41,46 55,31 53,9 C42,13 33.5,29 32,57 Z" />
+        <path android:fillColor="#C98A97" android:fillAlpha="0.55" android:pathData="M32,50 C27,40 20,27 21,15 C27,20 31,33 32,50 Z" />
+        <path android:fillColor="#C98A97" android:fillAlpha="0.55" android:pathData="M32,50 C37,40 44,27 43,15 C37,20 33,33 32,50 Z" />
+        <path android:fillColor="#C9A96E" android:pathData="M28.5,11 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0 Z" />
+    </group>
+</vector>
