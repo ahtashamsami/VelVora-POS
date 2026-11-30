@@ -63,9 +63,8 @@ jobs:
               }
           }
           EOF
-          # App icon from the PWA logo (non-fatal if the tool has a problem)
-          mkdir -p assets && cp public/pwa-512x512.png assets/icon-only.png
-          npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#FFFFFF' --iconBackgroundColorDark '#FFFFFF' || echo "icon generation skipped"
+          # VelVora logo as the app icon (adaptive icon for Android 8+, older icons) and splash screen
+          cp -r native/android-overrides/res/. android/app/src/main/res/
           npx cap sync android
           npx cap ls android
 
