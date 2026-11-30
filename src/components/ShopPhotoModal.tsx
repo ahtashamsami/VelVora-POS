@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ImagePlus, Loader2, Trash2, X } from 'lucide-react';
+import { Check, ImagePlus, Loader2, Sparkles, Trash2, X } from 'lucide-react';
 import { apiRequest, buildApiUrl } from '../lib/api.ts';
 import type { Product } from '../types/pos.ts';
 
@@ -45,9 +45,20 @@ const BODY_TYPES: Array<{ id: 'slim' | 'medium' | 'curvy' | 'plus'; label: strin
 ];
 
 /** One tile per body shape: the shop shows this photo to customers who picked that shape. */
+const ANGLES: Array<{ id: 'front' | 'back' | 'side'; label: string }> = [
+  { id: 'front', label: 'Front' },
+  { id: 'back', label: 'Back' },
+  { id: 'side', label: 'Side' },
+];
+
 function ModelPhotos({ product, onNotify }: { product: Product; onNotify: ShopPhotoModalProps['onNotify'] }) {
   const [models, setModels] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  // AI photos waiting for the owner's OK (not on the shop yet)
+  const [pending, setPending] = useState<Record<string, string>>({});
+  const [batch, setBatch] = useState(false);
+  const stopBatch = useRef(false);
+  const hasMainPhoto = !!product.imageVersion;
   const fileRef = useRef<HTMLInputElement>(null);
   const target = useRef<string | null>(null);
 
@@ -75,6 +86,66 @@ function ModelPhotos({ product, onNotify }: { product: Product; onNotify: ShopPh
     }
   };
 
+  const generate = async (slot: string): Promise<boolean> => {
+    setBusy(slot);
+    try {
+      const d = await apiRequest<{ dataUrl: string }>(`/api/products/${product.id}/model-image/${slot}/generate`, {
+        method: 'POST',
+      });
+      setPending((p) => ({ ...p, [slot]: d.dataUrl }));
+      return true;
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'The AI could not make this photo.', 'error');
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const generateAllEmpty = async () => {
+    setBatch(true);
+    stopBatch.current = false;
+    for (const b of BODY_TYPES) {
+      for (const a of ANGLES) {
+        const slot = a.id === 'front' ? b.id : `${b.id}-${a.id}`;
+        if (stopBatch.current) break;
+        if (models[slot] || pending[slot]) continue;
+        const ok = await generate(slot);
+        if (!ok) stopBatch.current = true;
+      }
+    }
+    setBatch(false);
+  };
+
+  const approve = async (slot: string) => {
+    const dataUrl = pending[slot];
+    if (!dataUrl) return;
+    setBusy(slot);
+    try {
+      // Re-encode as a smaller JPEG before saving
+      const blob = await (await fetch(dataUrl)).blob();
+      const small = await resizeToJpeg(new File([blob], 'ai.png', { type: blob.type }));
+      await apiRequest(`/api/products/${product.id}/model-image/${slot}`, { method: 'PUT', body: { dataUrl: small } });
+      setModels((m) => ({ ...m, [slot]: String(Date.now()) }));
+      setPending((p) => {
+        const next = { ...p };
+        delete next[slot];
+        return next;
+      });
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Could not save the photo.', 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const discard = (slot: string) =>
+    setPending((p) => {
+      const next = { ...p };
+      delete next[slot];
+      return next;
+    });
+
   const remove = async (type: string) => {
     setBusy(type);
     try {
@@ -95,50 +166,131 @@ function ModelPhotos({ product, onNotify }: { product: Product; onNotify: ShopPh
     <div className="mt-5">
       <p className="text-sm font-semibold text-[#2B1D1B]">Model photos by body shape</p>
       <p className="text-[11px] text-[#6E5A56] mt-0.5">
-        Optional. Customers who choose this body shape in "My fit" see this photo. Use only photos of models who agreed to it.
+        Optional. Customers who choose a body shape in "My fit" see these front, back and side photos.
       </p>
+      <div className="mt-2 rounded-lg bg-[#FAF7F4] border border-[#E9DFD9] p-2.5">
+        <p className="text-[11px] text-[#6E5A56]">
+          AI can dress a made-up model in this product, using the main photo above. AI photos only go to the shop after you
+          press <Check className="inline w-3 h-3" /> on each one. Free daily limit.
+        </p>
+        {batch ? (
+          <button
+            type="button"
+            onClick={() => {
+              stopBatch.current = true;
+            }}
+            className="mt-2 w-full h-9 rounded-lg border border-[#E9DFD9] bg-white text-xs font-semibold text-[#6E5A56] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Making photos... tap to stop
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={!hasMainPhoto || busy !== null}
+            onClick={() => void generateAllEmpty()}
+            className="mt-2 w-full h-9 rounded-lg bg-[#6B1E33] hover:bg-[#541627] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" /> Make empty photos with AI
+          </button>
+        )}
+        {!hasMainPhoto && <p className="text-[11px] text-[#B45309] mt-1.5">Add and save the main photo first.</p>}
+      </div>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => void upload(e)} />
-      <div className="grid grid-cols-4 gap-2 mt-2">
-        {BODY_TYPES.map((b) => {
-          const v = models[b.id];
-          return (
-            <div key={b.id} className="text-center">
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => {
-                  target.current = b.id;
-                  fileRef.current?.click();
-                }}
-                aria-label={`${v ? 'Change' : 'Add'} ${b.label} model photo`}
-                className="w-full aspect-[4/5] rounded-lg border border-dashed border-[#C9A9A6] bg-[#FAF7F4] overflow-hidden flex items-center justify-center cursor-pointer disabled:opacity-60"
-              >
-                {busy === b.id ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-[#6B1E33]" />
-                ) : v ? (
-                  <img
-                    src={buildApiUrl(`/api/shop/model-image/${product.id}/${b.id}?v=${encodeURIComponent(v)}`)}
-                    alt=""
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <ImagePlus className="w-4 h-4 text-[#6E5A56]" />
-                )}
-              </button>
-              <p className="text-[11px] font-medium text-[#2B1D1B] mt-1">{b.label}</p>
-              {v && (
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => void remove(b.id)}
-                  className="text-[10px] text-[#B91C1C] cursor-pointer"
-                >
-                  Remove
-                </button>
-              )}
-            </div>
-          );
-        })}
+      <div className="mt-2 grid grid-cols-[auto_repeat(3,minmax(0,1fr))] gap-x-2 gap-y-2 items-center">
+        <span />
+        {ANGLES.map((a) => (
+          <span key={a.id} className="text-[10px] font-semibold text-[#6E5A56] text-center">
+            {a.label}
+          </span>
+        ))}
+        {BODY_TYPES.map((b) => (
+          <React.Fragment key={b.id}>
+            <span className="text-[11px] font-medium text-[#2B1D1B] pr-1">{b.label}</span>
+            {ANGLES.map((a) => {
+              const slot = a.id === 'front' ? b.id : `${b.id}-${a.id}`;
+              const v = models[slot];
+              const draft = pending[slot];
+              if (draft) {
+                return (
+                  <div key={slot} className="relative">
+                    <div className="w-full aspect-[4/5] rounded-lg border-2 border-[#B8975A] overflow-hidden">
+                      <img src={draft} alt={`AI ${b.label} ${a.label} preview`} className="w-full h-full object-cover" />
+                    </div>
+                    <div className="absolute inset-x-0 bottom-1 flex justify-center gap-1">
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => void approve(slot)}
+                        aria-label={`Use this ${b.label} ${a.label} AI photo`}
+                        className="w-6 h-6 rounded-full bg-[#2E7D5B] text-white inline-flex items-center justify-center cursor-pointer disabled:opacity-60"
+                      >
+                        {busy === slot ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => discard(slot)}
+                        aria-label={`Discard this ${b.label} ${a.label} AI photo`}
+                        className="w-6 h-6 rounded-full bg-white border border-[#E9DFD9] text-[#B91C1C] inline-flex items-center justify-center cursor-pointer disabled:opacity-60"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <div key={slot} className="relative">
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => {
+                      target.current = slot;
+                      fileRef.current?.click();
+                    }}
+                    aria-label={`${v ? 'Change' : 'Add'} ${b.label} ${a.label} model photo`}
+                    className="w-full aspect-[4/5] rounded-lg border border-dashed border-[#C9A9A6] bg-[#FAF7F4] overflow-hidden flex items-center justify-center cursor-pointer disabled:opacity-60"
+                  >
+                    {busy === slot ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-[#6B1E33]" />
+                    ) : v ? (
+                      <img
+                        src={buildApiUrl(`/api/shop/model-image/${product.id}/${slot}?v=${encodeURIComponent(v)}`)}
+                        alt=""
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <ImagePlus className="w-4 h-4 text-[#6E5A56]" />
+                    )}
+                  </button>
+                  {hasMainPhoto && (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => void generate(slot)}
+                      aria-label={`Make ${b.label} ${a.label} photo with AI`}
+                      title="Make with AI"
+                      className="absolute bottom-1 left-1 w-5 h-5 rounded-full bg-white/90 border border-[#E9DFD9] text-[#6B1E33] inline-flex items-center justify-center cursor-pointer disabled:opacity-60"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                    </button>
+                  )}
+                  {v && (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => void remove(slot)}
+                      aria-label={`Remove ${b.label} ${a.label} model photo`}
+                      className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white border border-[#E9DFD9] text-[#B91C1C] inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </React.Fragment>
+        ))}
       </div>
     </div>
   );

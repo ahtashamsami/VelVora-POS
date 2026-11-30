@@ -553,6 +553,7 @@ h3 {
   }
 }
 .detail-img {
+  position: relative;
   aspect-ratio: 4 / 5;
   width: min(100%, calc(52vh * 0.8));
   margin: 0 auto;
@@ -1199,4 +1200,32 @@ button.size-help {
   color: var(--muted);
   font-size: 0.88rem;
   line-height: 1.45;
+}
+
+.angle-tabs {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--white) 88%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.angle {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--wine);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.angle.on {
+  background: var(--wine);
+  color: var(--white);
 }
