@@ -2045,6 +2045,7 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
 
     await db.prepare('DELETE FROM products WHERE id = ?').bind(id).run();
     await db.prepare('DELETE FROM product_images WHERE product_id = ?').bind(id).run().catch(() => undefined);
+    await db.prepare('DELETE FROM product_model_images WHERE product_id = ?').bind(id).run().catch(() => undefined);
     await recordAuditLog(db, {
       action: 'product_deleted',
       entityType: 'product',
