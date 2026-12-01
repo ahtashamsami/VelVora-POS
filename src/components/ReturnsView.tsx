@@ -548,20 +548,6 @@ export function ReturnsView({
                       />
                       <span>Queue Thermal Return Slip</span>
                     </label>
-                    <div className="inline-flex items-center gap-1 bg-white border border-[#E9DFD9] rounded-md p-0.5">
-                      {(['58mm', '80mm'] as const).map((w) => (
-                        <button
-                          key={w}
-                          type="button"
-                          onClick={() => setPaperWidth(w)}
-                          className={`px-2 py-0.5 text-[11px] font-mono rounded cursor-pointer ${
-                            paperWidth === w ? 'bg-[#6B1E33] text-white' : 'text-[#6E5A56]'
-                          }`}
-                        >
-                          {w}
-                        </button>
-                      ))}
-                    </div>
                   </div>
 
                   <div className="flex items-center gap-4 ml-auto">

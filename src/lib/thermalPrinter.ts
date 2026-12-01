@@ -291,11 +291,13 @@ async function renderVelvoraLogoEscPos(paperWidth: PaperWidth): Promise<Uint8Arr
 
   // The logo is drawn in the middle of a strip as wide as the printable area, so it
   // prints centred even on printers that ignore ESC a (centre) for raster images.
-  const widthPx = PRINT_DOTS[paperWidth];
-  const logoPx = paperWidth === '58mm' ? 96 : 120;
+  // Image is only as wide as needed (left blank + logo), printed left-aligned. Keeps the
+  // data small: a full-width image overflowed the printer's buffer and printed garbage.
+  const logoPx = 96;
+  const logoX = Math.round((PRINT_DOTS[paperWidth] - logoPx) / 2 / 8) * 8;
+  const widthPx = logoX + logoPx;
   const heightPx = logoPx;
   const widthBytes = widthPx / 8;
-  const logoX = Math.round((widthPx - logoPx) / 2);
 
   const canvas = document.createElement('canvas');
   canvas.width = widthPx;
@@ -362,14 +364,17 @@ async function renderVelvoraLogoEscPos(paperWidth: PaperWidth): Promise<Uint8Arr
 function renderBillBarcodeEscPos(digits: string, paperWidth: PaperWidth): Uint8Array {
   const modules = code128Modules(digits);
   const total = modules.reduce((a, b) => a + b, 0);
-  const widthPx = PRINT_DOTS[paperWidth];
+  const areaPx = PRINT_DOTS[paperWidth];
   // 3 dots per module on 80mm, 2 on 58mm (smaller if it would not fit with quiet zones)
   let unit = paperWidth === '58mm' ? 2 : 3;
-  while (unit > 1 && (total + 20) * unit > widthPx) unit--;
-  const heightPx = paperWidth === '58mm' ? 56 : 72;
+  while (unit > 1 && (total + 20) * unit > areaPx) unit--;
+  const heightPx = 48;
+  // Only as wide as needed (left blank + barcode) to keep the data small
+  const startX = Math.max(0, Math.round((areaPx - total * unit) / 2));
+  const widthPx = Math.ceil((startX + total * unit) / 8) * 8;
   const widthBytes = widthPx / 8;
   const row = new Uint8Array(widthBytes);
-  let x = Math.max(0, Math.round((widthPx - total * unit) / 2));
+  let x = startX;
   modules.forEach((w, i) => {
     const isBar = i % 2 === 0;
     for (let k = 0; k < w * unit; k++, x++) {
@@ -474,6 +479,8 @@ export async function buildEscPosReceiptWithLogo(
   paperWidth: PaperWidth,
   options?: { autoCut?: boolean; feedLines?: number }
 ): Promise<Uint8Array> {
+  // Only 80mm paper is used (58mm option removed)
+  paperWidth = '80mm';
   const cols = PRINT_COLS[paperWidth];
   const sep = '-'.repeat(cols);
   const doubleSep = '='.repeat(cols);
@@ -497,7 +504,8 @@ export async function buildEscPosReceiptWithLogo(
   pushBytes(ESC, 0x40);
   // Print area = safe width (GS W n), so nothing runs off the right edge
   pushBytes(GS, 0x57, PRINT_DOTS[paperWidth] & 0xff, (PRINT_DOTS[paperWidth] >> 8) & 0xff);
-  pushBytes(ESC, 0x61, 0x01);
+  // Images carry their own left blank, so print them left-aligned
+  pushBytes(ESC, 0x61, 0x00);
 
   try {
     const logoBytes = await renderVelvoraLogoEscPos(paperWidth);
@@ -673,8 +681,10 @@ export async function buildEscPosReceiptWithLogo(
   // Bill barcode: scan it on the Returns screen to open this bill
   const barcodeDigits = payload.isReturnSlip ? null : billBarcodeValue(payload.billNumber);
   if (barcodeDigits) {
+    pushBytes(ESC, 0x61, 0x00);
     chunks.push(renderBillBarcodeEscPos(barcodeDigits, paperWidth));
     pushBytes(LF);
+    pushBytes(ESC, 0x61, 0x01);
     pushLine(payload.billNumber);
     pushBytes(LF);
   }
@@ -1453,7 +1463,8 @@ async function ensureConnectedBleCharacteristic(): Promise<BluetoothRemoteGATTCh
 async function writeChunkedToBle(
   characteristic: BluetoothRemoteGATTCharacteristicLike,
   bytes: Uint8Array,
-  chunkSize: number
+  chunkSize: number,
+  delayMs = 25
 ): Promise<void> {
   const useWithoutResponse =
     Boolean(characteristic.properties?.writeWithoutResponse) &&
@@ -1472,7 +1483,7 @@ async function writeChunkedToBle(
     } else {
       throw new Error('Bluetooth characteristic does not support write operations.');
     }
-    await new Promise((r) => window.setTimeout(r, 25));
+    await new Promise((r) => window.setTimeout(r, delayMs));
   }
 }
 
@@ -1494,7 +1505,10 @@ export async function printViaBluetooth(
     await writeChunkedToBle(
       characteristic,
       escposBytes,
-      nativeSpp ? 4096 : config.bleChunkSize || 100
+      // Small pieces with a pause so the printer's buffer never overflows
+      // (4 KB at once made printers drop bytes and print garbage)
+      nativeSpp ? 256 : config.bleChunkSize || 100,
+      nativeSpp ? 30 : 25
     );
   } catch (err) {
     if (!nativeSpp && (config.bleChunkSize || 100) > 20) {

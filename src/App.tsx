@@ -1305,23 +1305,6 @@ export default function App() {
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex items-center p-0.5 bg-[#FAF7F4] border border-[#E9DFD9] rounded-md">
-                  {(['58mm', '80mm'] as const).map((w) => (
-                    <button
-                      key={w}
-                      type="button"
-                      onClick={() => {
-                        setReceiptModal((prev) => (prev ? { ...prev, paperWidth: w } : null));
-                        saveDevicePrinterConfig({ paperWidthOverride: w });
-                      }}
-                      className={`px-2.5 py-1 text-xs font-mono rounded cursor-pointer ${
-                        receiptModal.paperWidth === w ? 'bg-[#6B1E33] text-white' : 'text-[#6E5A56]'
-                      }`}
-                    >
-                      {w}
-                    </button>
-                  ))}
-                </div>
 
                 <div className="flex items-center gap-2">
                   {receiptModal.billId && receiptModal.billId > 0 && (
