@@ -355,7 +355,7 @@ cloudflared tunnel --url http://localhost:3000`;
                 Bluetooth Thermal Printer
               </h2>
               <p className="text-xs text-[#6E5A56] mt-0.5">
-                Connect your 58mm or 80mm Bluetooth thermal printer directly to print customer receipts with the official VelVora logo.
+                Connect your 80mm Bluetooth thermal printer directly to print customer receipts with the official VelVora logo.
               </p>
             </div>
           </div>
@@ -473,8 +473,7 @@ cloudflared tunnel --url http://localhost:3000`;
                 <option value="store-default">
                   Store Default ({settings.defaultPaperWidth})
                 </option>
-                <option value="58mm">58mm Bluetooth (32 cols)</option>
-                <option value="80mm">80mm Thermal (48 cols)</option>
+                <option value="80mm">80mm Thermal</option>
               </select>
             </label>
 
@@ -830,20 +829,6 @@ cloudflared tunnel --url http://localhost:3000`;
               </h3>
               <p className="text-xs text-[#6E5A56]">Includes official VelVora mark & Mailsi contact</p>
             </div>
-            <div className="inline-flex items-center p-0.5 bg-[#FAF7F4] border border-[#E9DFD9] rounded-md">
-              {(['58mm', '80mm'] as const).map((w) => (
-                <button
-                  key={w}
-                  type="button"
-                  onClick={() => setPreviewWidth(w)}
-                  className={`px-2.5 py-1 text-xs font-mono rounded cursor-pointer ${
-                    previewWidth === w ? 'bg-[#6B1E33] text-white' : 'text-[#6E5A56]'
-                  }`}
-                >
-                  {w}
-                </button>
-              ))}
-            </div>
           </div>
           <div className="pt-5 overflow-x-auto">
             <ThermalReceipt payload={samplePayload} paperWidth={previewWidth} />
@@ -1048,7 +1033,6 @@ cloudflared tunnel --url http://localhost:3000`;
                 className="mt-1 w-full h-11 px-3 rounded-lg border border-[#E9DFD9] bg-white font-mono text-sm focus:outline-none focus:border-[#6B1E33]"
               >
                 <option value="80mm">80mm Thermal</option>
-                <option value="58mm">58mm Thermal</option>
               </select>
             </label>
           </div>

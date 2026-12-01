@@ -9,13 +9,16 @@ interface ThermalReceiptProps {
 }
 
 export function ThermalReceipt({ payload, paperWidth, printRoot = false }: ThermalReceiptProps) {
-  const is58 = paperWidth === '58mm';
+  // Only 80mm paper is used in the shop (58mm option removed)
+  void paperWidth;
+  const is58 = false;
+  const paperWidthUsed: PaperWidth = '80mm';
   const cur = payload.currencySymbol || 'Rs.';
 
   return (
     <div
       id={printRoot ? 'velvora-thermal-print-root' : undefined}
-      data-paper={paperWidth}
+      data-paper={paperWidthUsed}
       className={`mx-auto bg-white text-[#1A1211] print:text-black border border-[#E9DFD9] print:border-0 font-mono tabular-nums ${
         is58 ? 'w-[228px] text-[10.5px] px-3 py-3.5' : 'w-[304px] text-[11.5px] px-4 py-4'
       }`}
