@@ -97,15 +97,18 @@
 }
 
 /* ---------- Glass view (optional, toggled per device) ----------
-   Frosted see-through panels over a soft blush/gold gradient.
+   Clear see-through panels over a light water-blue background.
    The bill receipt ([data-paper]) always stays plain white. */
 html.theme-glass {
+  /* Clear water: light aqua at the top, deeper blue below, soft light ripples */
   background:
-    radial-gradient(55vmax 55vmax at 0% 0%, rgba(214, 120, 145, 0.75), transparent 62%),
-    radial-gradient(50vmax 50vmax at 100% 0%, rgba(214, 172, 102, 0.7), transparent 62%),
-    radial-gradient(65vmax 65vmax at 85% 100%, rgba(140, 40, 75, 0.6), transparent 62%),
-    radial-gradient(55vmax 55vmax at 5% 100%, rgba(180, 140, 200, 0.55), transparent 62%),
-    linear-gradient(135deg, #F2D9E0 0%, #EEDFD2 50%, #E6CFD8 100%);
+    radial-gradient(40vmax 18vmax at 20% 12%, rgba(255, 255, 255, 0.7), transparent 70%),
+    radial-gradient(35vmax 14vmax at 78% 30%, rgba(255, 255, 255, 0.45), transparent 70%),
+    radial-gradient(45vmax 16vmax at 35% 62%, rgba(255, 255, 255, 0.35), transparent 70%),
+    radial-gradient(30vmax 12vmax at 85% 85%, rgba(255, 255, 255, 0.3), transparent 70%),
+    radial-gradient(70vmax 50vmax at 100% 100%, rgba(38, 150, 196, 0.55), transparent 65%),
+    radial-gradient(60vmax 45vmax at 0% 80%, rgba(64, 190, 210, 0.45), transparent 65%),
+    linear-gradient(180deg, #EAF8FC 0%, #C6ECF6 40%, #9FDBEE 75%, #7CCBE5 100%);
   background-attachment: fixed;
   min-height: 100%;
 }
@@ -118,12 +121,12 @@ html.theme-glass .velvora-app-shell {
 
 /* White cards, inputs and panels become frosted glass */
 html.theme-glass :is([class~="bg-white"], [class~="bg-white/95"], [class~="bg-white/90"]):not([data-paper], [data-paper] *) {
-  background-color: rgba(255, 255, 255, 0.42) !important;
-  border-color: rgba(255, 255, 255, 0.75) !important;
-  box-shadow: 0 8px 32px rgba(107, 30, 51, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  background-color: rgba(255, 255, 255, 0.34) !important;
+  border-color: rgba(255, 255, 255, 0.85) !important;
+  box-shadow: 0 8px 30px rgba(20, 90, 120, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 html.theme-glass button:is([class~="bg-white"]):not([data-paper] *):hover {
-  background-color: rgba(255, 255, 255, 0.75) !important;
+  background-color: rgba(255, 255, 255, 0.6) !important;
 }
 
 /* Blur only the big fixed panels (sidebar, top bar, bottom bar, side menu).
@@ -143,10 +146,10 @@ html.theme-glass [class~="fixed"][class~="inset-0"] [class~="bg-white"]:not([dat
 
 /* Light ivory / blush fills turn into lighter glass */
 html.theme-glass :is([class~="bg-[#FAF7F4]"], [class~="bg-[#FAF7F4]/60"], [class~="bg-[#FAF7F4]/70"]):not([data-paper] *) {
-  background-color: rgba(255, 255, 255, 0.32) !important;
+  background-color: rgba(255, 255, 255, 0.22) !important;
 }
 html.theme-glass :is([class~="bg-[#F8EFF1]"], [class~="bg-[#F8EFF1]/70"], [class~="bg-[#F8EFF1]/60"]):not([data-paper] *) {
-  background-color: rgba(248, 239, 241, 0.6) !important;
+  background-color: rgba(255, 255, 255, 0.5) !important;
 }
 
 /* Soft white lines instead of beige lines */
@@ -157,7 +160,7 @@ html.theme-glass :is([class~="border-[#E9DFD9]"], [class*="border-[#E9DFD9]"]):n
 html.theme-glass input:not([type="checkbox"]):not([type="radio"]),
 html.theme-glass select,
 html.theme-glass textarea {
-  background-color: rgba(255, 255, 255, 0.6) !important;
+  background-color: rgba(255, 255, 255, 0.5) !important;
 }
 
 @media print {
