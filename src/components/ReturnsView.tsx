@@ -14,6 +14,7 @@ import {
   lookupReturnBillsOfflineSafe,
 } from '../lib/offlineSync.ts';
 import { ScanButton } from './ScanButton.tsx';
+import { billNumberFromBarcode } from '../lib/billBarcode.ts';
 import type {
   PaperWidth,
   PrintJob,
@@ -89,7 +90,10 @@ export function ReturnsView({
     setSearching(true);
     setHasSearched(true);
     try {
-      const res = await lookupReturnBillsOfflineSafe(cleaned);
+      // A scanned bill barcode holds only digits (261201001): turn it into the bill number
+      const fromBarcode = billNumberFromBarcode(cleaned);
+      let res = await lookupReturnBillsOfflineSafe(fromBarcode ?? cleaned);
+      if (fromBarcode && res.bills.length === 0) res = await lookupReturnBillsOfflineSafe(cleaned);
       if (res.offline && res.bills.length === 0) {
         onNotify(
           'Offline: no matching bill saved on this phone. Bills made offline can be returned after they sync.',
@@ -277,7 +281,7 @@ export function ReturnsView({
             7-Day Product Return Lookup
           </h2>
           <p className="text-xs text-[#6E5A56] mt-0.5">
-            Enter the customer's <strong>Bill Number</strong> (e.g. VLV-261121-001) or <strong>Product Code / SKU</strong> (e.g. VLV-BR101) to fetch the original bill and process a return within 7 days of purchase.
+            Scan the barcode on the customer's bill, or enter the <strong>Bill Number</strong> (e.g. VLV-261121-001) or <strong>Product Code / SKU</strong> (e.g. VLV-BR101) to fetch the original bill and process a return within 7 days of purchase.
           </p>
         </div>
 
@@ -288,7 +292,7 @@ export function ReturnsView({
               type="text"
               value={lookupInput}
               onChange={(e) => setLookupInput(e.target.value)}
-              placeholder="Enter Bill Number or Product Code / SKU..."
+              placeholder="Scan bill barcode, or enter Bill Number / SKU..."
               className="w-full h-11 pl-10 pr-11 rounded-lg border border-[#E9DFD9] bg-[#FAF7F4]/70 font-mono text-sm text-[#2B1D1B] focus:outline-none focus:border-[#6B1E33] focus:bg-white transition-colors"
             />
             <ScanButton

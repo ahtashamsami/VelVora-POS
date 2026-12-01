@@ -1,3 +1,4 @@
+import { billBarcodeValue, code128Modules } from './billBarcode.ts';
 import { VELVORA_LOGO_PATH } from '../types/pos.ts';
 import type { PaperWidth, ReceiptPayload } from '../types/pos.ts';
 import { isNativeSppBluetooth } from './nativeBluetoothShim.ts';
@@ -354,6 +355,33 @@ async function renderVelvoraLogoEscPos(paperWidth: PaperWidth): Promise<Uint8Arr
   return out;
 }
 
+/**
+ * Bill barcode as a raster image (GS v 0), centred in the print area. Drawn by us
+ * instead of the printer's own barcode command, so it looks the same on every printer.
+ */
+function renderBillBarcodeEscPos(digits: string, paperWidth: PaperWidth): Uint8Array {
+  const modules = code128Modules(digits);
+  const total = modules.reduce((a, b) => a + b, 0);
+  const widthPx = PRINT_DOTS[paperWidth];
+  // 3 dots per module on 80mm, 2 on 58mm (smaller if it would not fit with quiet zones)
+  let unit = paperWidth === '58mm' ? 2 : 3;
+  while (unit > 1 && (total + 20) * unit > widthPx) unit--;
+  const heightPx = paperWidth === '58mm' ? 56 : 72;
+  const widthBytes = widthPx / 8;
+  const row = new Uint8Array(widthBytes);
+  let x = Math.max(0, Math.round((widthPx - total * unit) / 2));
+  modules.forEach((w, i) => {
+    const isBar = i % 2 === 0;
+    for (let k = 0; k < w * unit; k++, x++) {
+      if (isBar && x < widthPx) row[x >> 3] |= 0x80 >> (x & 7);
+    }
+  });
+  const out = new Uint8Array(8 + widthBytes * heightPx);
+  out.set([GS, 0x76, 0x30, 0x00, widthBytes & 0xff, (widthBytes >> 8) & 0xff, heightPx & 0xff, (heightPx >> 8) & 0xff]);
+  for (let y = 0; y < heightPx; y++) out.set(row, 8 + y * widthBytes);
+  return out;
+}
+
 // ============================================================================
 // ESC/POS BINARY RECEIPT ENCODER (58mm = 32 cols, 80mm = 42 cols)
 // ============================================================================
@@ -642,6 +670,14 @@ export async function buildEscPosReceiptWithLogo(
   pushLine(sep);
 
   pushBytes(ESC, 0x61, 0x01);
+  // Bill barcode: scan it on the Returns screen to open this bill
+  const barcodeDigits = payload.isReturnSlip ? null : billBarcodeValue(payload.billNumber);
+  if (barcodeDigits) {
+    chunks.push(renderBillBarcodeEscPos(barcodeDigits, paperWidth));
+    pushBytes(LF);
+    pushLine(payload.billNumber);
+    pushBytes(LF);
+  }
   if (payload.receiptFooter) {
     for (const fLine of wrapPrinterText(payload.receiptFooter, cols)) {
       pushLine(fLine);
