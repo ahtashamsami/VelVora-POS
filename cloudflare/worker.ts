@@ -2148,6 +2148,12 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
     const clauses: string[] = [];
     const params: unknown[] = [];
 
+    // Salespeople (staff tier) only see their own bills; hold bills stay shared at the counter.
+    if (getAccountTier(authUser) === 'staff') {
+      clauses.push("(created_by_id = ? OR status = 'hold')");
+      params.push(authUser.id);
+    }
+
     if (status && ['completed', 'hold', 'cancelled'].includes(status)) {
       clauses.push('status = ?');
       params.push(status);
@@ -2482,6 +2488,9 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
     const id = Number(billIdMatch[1]);
     const bill = await loadBillWithItems(db, id);
     if (!bill) return respond({ error: 'Bill not found.' }, 404);
+    if (getAccountTier(authUser) === 'staff' && bill.status !== 'hold' && bill.createdById !== authUser.id) {
+      return respond({ error: 'Bill not found.' }, 404);
+    }
     return respond({ bill });
   }
 
@@ -2779,7 +2788,13 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
     const year = Number(to.slice(0, 4)) || new Date().getFullYear();
 
     const rawSalespersonId = Number(url.searchParams.get('salespersonId'));
-    const salespersonId = Number.isInteger(rawSalespersonId) && rawSalespersonId > 0 ? rawSalespersonId : null;
+    // Salespeople (staff tier) only ever see their own sales
+    const salespersonId =
+      getAccountTier(authUser) === 'staff'
+        ? authUser.id
+        : Number.isInteger(rawSalespersonId) && rawSalespersonId > 0
+          ? rawSalespersonId
+          : null;
 
     const userRows = await db
       .prepare('SELECT id, username, display_name, role, role_label FROM users ORDER BY display_name ASC')
@@ -2849,6 +2864,8 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
     let bankSale = 0;
     let cashSale = 0;
     let creditSale = 0;
+    let onlineSale = 0;
+    let onlineOrdersCount = 0;
     let retailSale = 0;
     let wholesaleSale = 0;
     let totalItemsSold = 0;
@@ -2867,12 +2884,42 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
       }
     >();
 
+    // Bills made from delivered online-shop orders (counted as "Online orders", not counter cash)
+    const onlineBillIds = new Set<number>();
+    try {
+      const ob = await db
+        .prepare('SELECT bill_id FROM online_orders WHERE bill_id IS NOT NULL')
+        .all<{ bill_id: number }>();
+      for (const r of ob.results) onlineBillIds.add(Number(r.bill_id));
+    } catch {
+      // online_orders table not created yet
+    }
+    let onlinePendingCount = 0;
+    let onlinePendingTotal = 0;
+    try {
+      const pend = await db
+        .prepare(
+          `SELECT COUNT(*) AS c, COALESCE(SUM(grand_total), 0) AS t FROM online_orders
+           WHERE status IN ('new', 'confirmed', 'shipped')
+             AND date(created_at) >= date(?) AND date(created_at) <= date(?)`
+        )
+        .bind(from, to)
+        .first<{ c: number; t: number }>();
+      onlinePendingCount = Number(pend?.c || 0);
+      onlinePendingTotal = Number(pend?.t || 0);
+    } catch {
+      // online_orders table not created yet
+    }
+
     for (const b of bills) {
       grossSale += b.subTotal;
       totalDiscount += b.discount;
       totalSale += b.grandTotal;
       creditSale += b.creditAmount;
-      if (b.paymentMethod === 'bank') {
+      if (onlineBillIds.has(b.id)) {
+        onlineSale += b.grandTotal;
+        onlineOrdersCount += 1;
+      } else if (b.paymentMethod === 'bank') {
         bankSale += b.paidAmount;
       } else {
         cashSale += b.paidAmount;
@@ -3167,6 +3214,10 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
         bankSale: Number(bankSale.toFixed(2)),
         cashSale: Number(cashSale.toFixed(2)),
         creditSale: Number(creditSale.toFixed(2)),
+        onlineSale: Number(onlineSale.toFixed(2)),
+        onlineOrdersCount,
+        onlinePendingCount,
+        onlinePendingTotal: Number(onlinePendingTotal.toFixed(2)),
         retailSale: Number(retailSale.toFixed(2)),
         wholesaleSale: Number(wholesaleSale.toFixed(2)),
         totalItemsSold,

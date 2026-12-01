@@ -484,6 +484,12 @@ export interface AnalyticsReport {
     bankSale: number;
     cashSale: number;
     creditSale: number;
+    /** Delivered online-shop orders (already inside totalSale) */
+    onlineSale?: number;
+    onlineOrdersCount?: number;
+    /** Online orders not delivered yet (not in totalSale) */
+    onlinePendingCount?: number;
+    onlinePendingTotal?: number;
     retailSale: number;
     wholesaleSale: number;
     totalItemsSold: number;

@@ -169,7 +169,8 @@ export default function App() {
 
   // New online shop orders (badge on the Online Orders tab)
   const [newOnlineOrders, setNewOnlineOrders] = useState(0);
-  const canSeeOnlineOrders = !!user && (hasPerm(user, 'manage-bills') || hasPerm(user, 'new-sale'));
+  // Online orders: owner and managers only, never salespeople
+  const canSeeOnlineOrders = !!user && hasPerm(user, 'manage-bills');
   const refreshOnlineOrderCount = useCallback(async () => {
     try {
       const data = await apiRequest<{ counts: Record<string, number> }>('/api/online-orders?status=new');
@@ -664,7 +665,7 @@ export default function App() {
       label: 'Online Orders',
       shortLabel: 'Online',
       icon: Globe,
-      allowed: canManageBills || canNewSale,
+      allowed: canManageBills,
       count: newOnlineOrders,
     },
     { id: 'customers', label: 'Customers & Credit', shortLabel: 'Clients', icon: Users, allowed: canCustomers },
@@ -1011,7 +1012,11 @@ export default function App() {
           {((effectiveTab === 'hold' && canHold) || (effectiveTab === 'history' && canHistory)) && (
             <BillsView
               mode={effectiveTab}
-              bills={bills}
+              bills={
+                getAccountTier(user) === 'staff'
+                  ? bills.filter((b) => b.status === 'hold' || b.createdById === user.id)
+                  : bills
+              }
               canManageBills={canManageBills}
               canProcessReturns={canReturns}
               settings={settings}
@@ -1039,7 +1044,7 @@ export default function App() {
             />
           )}
 
-          {effectiveTab === 'online-orders' && (canManageBills || canNewSale) && (
+          {effectiveTab === 'online-orders' && canManageBills && (
             <OnlineOrdersView
               currency={settings.currencySymbol || 'Rs.'}
               canEditSettings={user.role === 'admin' || canManageBills}

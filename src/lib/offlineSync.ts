@@ -331,6 +331,15 @@ export function hasPendingOfflineMutations(): boolean {
   return readQueue().length > 0;
 }
 
+/** Temp ids of offline bills that are still waiting to be sent to the server. */
+export function getPendingOfflineBillIds(): Set<number> {
+  const ids = new Set<number>();
+  for (const q of readQueue()) {
+    if (q.type === 'create_bill') ids.add(q.tempBillId);
+  }
+  return ids;
+}
+
 export function getOfflineSyncState(): OfflineSyncState {
   return {
     pendingCount: readQueue().length,

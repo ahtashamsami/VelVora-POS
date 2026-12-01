@@ -576,7 +576,8 @@ export async function handleShopAdmin(
   if (!isOrders && !isSettings && !imageMatch && !onlineMatch && !modelMatch && !mediaMatch && !generateMatch) return null;
   await ensureShopSchema(db);
 
-  const canOrders = deps.can('manage-bills') || deps.can('new-sale');
+  // Online orders are for the owner and managers only, not salespeople.
+  const canOrders = deps.user.role === 'admin' || deps.can('manage-bills');
   const deny = () => respond({ error: 'You do not have permission for this action.' }, 403);
 
   if (path === '/api/online-orders' && method === 'GET') {
