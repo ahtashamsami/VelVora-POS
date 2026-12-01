@@ -1,17 +1,6 @@
-// "My fit": body shape + size finder, saved only in this browser.
-
-export const BODY_TYPES = ['slim', 'medium', 'curvy', 'plus'] as const;
-export type BodyType = (typeof BODY_TYPES)[number];
-
-export const BODY_TYPE_INFO: Record<BodyType, { label: string; hint: string }> = {
-  slim: { label: 'Slim', hint: 'Narrow frame, bra band around 28 to 32' },
-  medium: { label: 'Medium', hint: 'Average frame, bra band around 32 to 36' },
-  curvy: { label: 'Curvy', hint: 'Fuller bust and hips' },
-  plus: { label: 'Plus', hint: 'Bra band around 38 and up' },
-};
+// "My fit": size finder, saved only in this browser.
 
 export interface FitProfile {
-  bodyType?: BodyType;
   braSize?: string; // e.g. "34C"
   briefSize?: string; // e.g. "M"
 }
@@ -22,7 +11,6 @@ export function loadFit(): FitProfile {
   try {
     const raw = JSON.parse(localStorage.getItem(FIT_KEY) || '{}') as FitProfile;
     return {
-      bodyType: BODY_TYPES.includes(raw.bodyType as BodyType) ? raw.bodyType : undefined,
       braSize: typeof raw.braSize === 'string' ? raw.braSize : undefined,
       briefSize: typeof raw.briefSize === 'string' ? raw.briefSize : undefined,
     };
@@ -81,7 +69,6 @@ export function isMySize(size: string, fit: FitProfile): boolean {
 
 export function fitSummary(fit: FitProfile): string | null {
   const parts = [
-    fit.bodyType ? BODY_TYPE_INFO[fit.bodyType].label : null,
     fit.braSize ?? null,
     fit.briefSize ? `${fit.briefSize} brief` : null,
   ].filter(Boolean);

@@ -7,8 +7,7 @@ export interface ShopVariant {
   price: number;
   inStock: boolean;
   imageVersion: string | null;
-  /** Model photo versions by body type */
-  /** Model photo versions by slot: "curvy" (front), "curvy-back", "curvy-side" */
+  /** Model photo versions by slot: "medium" (front), "medium-back", "medium-side" */
   models?: Record<string, string>;
 }
 
