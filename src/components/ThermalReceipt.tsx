@@ -1,4 +1,5 @@
 import { VELVORA_LOGO_PATH } from '../types/pos.ts';
+import { billBarcodeValue, code128Modules } from '../lib/billBarcode.ts';
 import type { PaperWidth, ReceiptPayload } from '../types/pos.ts';
 
 interface ThermalReceiptProps {
@@ -189,11 +190,47 @@ export function ThermalReceipt({ payload, paperWidth, printRoot = false }: Therm
         )}
       </div>
 
+      {/* Bill barcode: scan on the Returns screen to open this bill */}
+      {!payload.isReturnSlip && <BillBarcode billNumber={payload.billNumber} is58={is58} />}
+
       {/* Footer */}
       <div className="pt-2 text-center font-sans text-[10px] text-[#6E5A56] print:text-black leading-relaxed">
         <div>{payload.receiptFooter}</div>
         <div className="mt-1 font-mono text-[9.5px] text-[#2B1D1B]/70 print:text-black">{payload.storeName} POS</div>
       </div>
+    </div>
+  );
+}
+
+function BillBarcode({ billNumber, is58 }: { billNumber: string; is58: boolean }) {
+  const digits = billBarcodeValue(billNumber);
+  if (!digits) return null;
+  const modules = code128Modules(digits);
+  const total = modules.reduce((a, b) => a + b, 0);
+  const bars: Array<{ x: number; w: number }> = [];
+  let x = 0;
+  modules.forEach((w, i) => {
+    if (i % 2 === 0) bars.push({ x, w });
+    x += w;
+  });
+  // ~0.25mm per module on 58mm and ~0.375mm on 80mm, like the Bluetooth print
+  const moduleMm = is58 ? 0.25 : 0.375;
+  return (
+    <div className="pt-2.5 flex flex-col items-center">
+      <svg
+        role="img"
+        aria-label={`Barcode ${billNumber}`}
+        viewBox={`0 0 ${total} 40`}
+        preserveAspectRatio="none"
+        style={{ width: `${total * moduleMm}mm`, height: is58 ? '7mm' : '9mm', maxWidth: '100%' }}
+        shapeRendering="crispEdges"
+      >
+        <rect x="0" y="0" width={total} height="40" fill="#ffffff" />
+        {bars.map((b, i) => (
+          <rect key={i} x={b.x} y="0" width={b.w} height="40" fill="#000000" />
+        ))}
+      </svg>
+      <div className="mt-0.5 font-mono text-[10px] tracking-wider text-[#1A1211] print:text-black">{billNumber}</div>
     </div>
   );
 }
