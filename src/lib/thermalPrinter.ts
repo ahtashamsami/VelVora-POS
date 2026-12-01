@@ -646,7 +646,8 @@ export async function buildEscPosReceiptWithLogo(
 
   pushLine(doubleSep);
   pushBytes(ESC, 0x45, 0x01);
-  pushBytes(GS, 0x21, 0x01);
+  // Normal-size letters (faisal: double size looked stretched), bold only
+  pushBytes(GS, 0x21, 0x00);
   pushLine(
     padEscPosLine(
       payload.isReturnSlip ? 'TOTAL REFUND' : 'GRAND TOTAL',
@@ -1512,10 +1513,10 @@ export async function printViaBluetooth(
     await writeChunkedToBle(
       characteristic,
       escposBytes,
-      // Small pieces with a pause so the printer's buffer never overflows
+      // 512-byte pieces with a short pause: fast, but the printer's buffer never overflows
       // (4 KB at once made printers drop bytes and print garbage)
-      nativeSpp ? 256 : config.bleChunkSize || 100,
-      nativeSpp ? 30 : 25
+      nativeSpp ? 512 : config.bleChunkSize || 100,
+      nativeSpp ? 15 : 25
     );
   } catch (err) {
     if (!nativeSpp && (config.bleChunkSize || 100) > 20) {

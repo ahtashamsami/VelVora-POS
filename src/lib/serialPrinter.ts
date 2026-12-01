@@ -158,10 +158,10 @@ async function writeAll(bytes: Uint8Array): Promise<boolean> {
   }
   const writer = activePort.writable.getWriter();
   try {
-    for (let offset = 0; offset < bytes.length; offset += 256) {
+    for (let offset = 0; offset < bytes.length; offset += 512) {
       // A write that never finishes means the printer is not answering on this port
-      await withTimeout(writer.write(bytes.slice(offset, Math.min(offset + 256, bytes.length))), 8000);
-      await new Promise((r) => window.setTimeout(r, 30));
+      await withTimeout(writer.write(bytes.slice(offset, Math.min(offset + 512, bytes.length))), 8000);
+      await new Promise((r) => window.setTimeout(r, 15));
     }
     writer.releaseLock();
   } catch (err) {
