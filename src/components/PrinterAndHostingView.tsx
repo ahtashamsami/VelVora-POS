@@ -1,3 +1,9 @@
+import {
+  connectSerialPrinter,
+  disconnectSerialPrinter,
+  hasSavedSerialPrinter,
+  isSerialPrintingAvailable,
+} from '../lib/serialPrinter.ts';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
@@ -150,6 +156,19 @@ export function PrinterAndHostingView({
     setDeviceConfig(next);
     if (patch.paperWidthOverride) {
       setPreviewWidth(resolveEffectivePaperWidth(settings.defaultPaperWidth, next));
+    }
+  }
+
+  const serialAvailable = isSerialPrintingAvailable() && !platform.isMobile;
+  const [serialSaved, setSerialSaved] = useState(() => hasSavedSerialPrinter());
+
+  async function handleConnectSerial() {
+    try {
+      await connectSerialPrinter();
+      setSerialSaved(true);
+      onNotify('Printer port connected and saved. Bills will print on it from this computer.', 'success');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Could not connect the printer port.', 'error');
     }
   }
 
@@ -398,7 +417,7 @@ cloudflared tunnel --url http://localhost:3000`;
 
             <button
               type="button"
-              disabled={bleTestBusy || !bleState.supported}
+              disabled={bleTestBusy || (!bleState.supported && !serialSaved)}
               onClick={() => void handleBluetoothTestPrint()}
               className="h-9 px-3.5 rounded-lg bg-[#6B1E33] hover:bg-[#541627] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
             >
@@ -409,6 +428,39 @@ cloudflared tunnel --url http://localhost:3000`;
         </div>
 
         <div className="p-5 space-y-4">
+          {serialAvailable && (
+            <div className="p-3.5 rounded-lg bg-[#F8EFF1] border border-[#E9C9D0] text-xs text-[#2B1D1B] leading-relaxed space-y-2">
+              <p className="font-semibold">Printing from a computer (Chrome / Edge)</p>
+              <p>
+                Most Bluetooth receipt printers use classic Bluetooth, which the website cannot reach directly. First pair
+                the printer in the computer's Bluetooth settings (PIN is usually 0000 or 1234), then tap the button and pick
+                the printer's port (e.g. "Standard Serial over Bluetooth link (COM4)"). If two ports show, try the other one.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleConnectSerial()}
+                  className="h-9 px-3.5 rounded-lg bg-[#6B1E33] hover:bg-[#541627] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{serialSaved ? 'Change printer port (COM)' : 'Connect printer port (COM)'}</span>
+                </button>
+                {serialSaved && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void disconnectSerialPrinter();
+                      setSerialSaved(false);
+                      onNotify('Printer port removed. Bluetooth (BLE) will be used instead.', 'success');
+                    }}
+                    className="h-9 px-3 rounded-lg border border-[#E9DFD9] bg-white text-[#6E5A56] text-xs font-semibold cursor-pointer"
+                  >
+                    Remove port
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           {!bleState.supported && (
             <div className="p-3.5 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-xs text-[#92400E] leading-relaxed">
               {platform.isIOS
