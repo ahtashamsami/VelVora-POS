@@ -68,6 +68,8 @@ export async function connectSerialPrinter(): Promise<void> {
     if (err instanceof Error && err.name === 'NotFoundError') throw new Error('No printer port selected.');
     throw err;
   }
+  // Close the old port (or a stuck one) before opening the chosen port
+  if (activePort) await resetPort();
   try {
     await openPort(port);
   } catch (err) {
@@ -111,27 +113,81 @@ export function isSerialPrinterConnected(): boolean {
   return Boolean(activePort?.writable);
 }
 
-/**
- * Sends receipt bytes to the saved COM-port printer, in small paced pieces so the
- * printer's buffer never overflows. Returns false when no COM printer is set up.
- */
-export async function printBytesViaSerial(bytes: Uint8Array): Promise<boolean> {
+let printQueue: Promise<unknown> = Promise.resolve();
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = window.setTimeout(() => reject(new Error('timeout')), ms);
+    p.then(
+      (v) => {
+        window.clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        window.clearTimeout(t);
+        reject(e);
+      }
+    );
+  });
+}
+
+/** Closes the port even if a write is stuck, so the next print starts clean. */
+async function resetPort(): Promise<void> {
+  const port = activePort;
+  activePort = null;
+  if (!port) return;
+  try {
+    if (port.writable?.locked) {
+      // A stuck writer from an earlier print: abort the stream to free the lock
+      await withTimeout(port.writable.abort(), 2000).catch(() => undefined);
+    }
+  } catch {
+    // ignore
+  }
+  await withTimeout(port.close(), 2000).catch(() => undefined);
+}
+
+async function writeAll(bytes: Uint8Array): Promise<boolean> {
   if (!(await restoreSerialPrinter()) || !activePort?.writable) return false;
+  // Left locked by an earlier print that never finished: start over on a fresh port
+  if (activePort.writable.locked) {
+    await resetPort();
+    if (!(await restoreSerialPrinter()) || !activePort?.writable || activePort.writable.locked) {
+      throw new Error('Printer port is busy. Turn the printer off and on, then refresh the page.');
+    }
+  }
   const writer = activePort.writable.getWriter();
   try {
     for (let offset = 0; offset < bytes.length; offset += 256) {
-      await writer.write(bytes.slice(offset, Math.min(offset + 256, bytes.length)));
+      // A write that never finishes means the printer is not answering on this port
+      await withTimeout(writer.write(bytes.slice(offset, Math.min(offset + 256, bytes.length))), 8000);
       await new Promise((r) => window.setTimeout(r, 30));
     }
-  } catch (err) {
-    activePort = null;
-    throw new Error(
-      `Printer port stopped responding. Turn the printer on, then connect it again. (${
-        err instanceof Error ? err.message : 'error'
-      })`
-    );
-  } finally {
     writer.releaseLock();
+  } catch (err) {
+    try {
+      writer.releaseLock();
+    } catch {
+      // still locked by the stuck write; resetPort aborts it
+    }
+    await resetPort();
+    const stuck = err instanceof Error && err.message === 'timeout';
+    throw new Error(
+      stuck
+        ? 'Printer did not answer on this port. Make sure it is on, or tap "Change printer port (COM)" and pick the other COM port.'
+        : `Printer port stopped responding. Turn the printer on, then try again. (${err instanceof Error ? err.message : 'error'})`
+    );
   }
   return true;
+}
+
+/**
+ * Sends receipt bytes to the saved COM-port printer, in small paced pieces so the
+ * printer's buffer never overflows. Prints run one after another, never at once.
+ * Returns false when no COM printer is set up.
+ */
+export function printBytesViaSerial(bytes: Uint8Array): Promise<boolean> {
+  const run = printQueue.then(() => writeAll(bytes));
+  printQueue = run.catch(() => undefined);
+  return run;
 }
