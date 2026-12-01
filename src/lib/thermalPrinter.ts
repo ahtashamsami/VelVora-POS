@@ -248,6 +248,14 @@ const LF = 0x0a;
 
 const cachedLogoEscPos = new Map<PaperWidth, Uint8Array>();
 
+/**
+ * Safe printable width in dots (203 dpi). 80mm paper only prints about 64 to 72mm,
+ * and many 80mm printers have a 512-dot head, so 48 columns (576 dots) got cut on
+ * the right. 512 dots = 42 columns of the normal font fits every 80mm printer.
+ */
+const PRINT_DOTS: Record<PaperWidth, number> = { '58mm': 384, '80mm': 512 };
+const PRINT_COLS: Record<PaperWidth, number> = { '58mm': 32, '80mm': 42 };
+
 function loadImageSafe(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -280,9 +288,13 @@ async function renderVelvoraLogoEscPos(paperWidth: PaperWidth): Promise<Uint8Arr
   const cached = cachedLogoEscPos.get(paperWidth);
   if (cached) return cached;
 
-  const widthPx = paperWidth === '58mm' ? 96 : 120;
-  const heightPx = widthPx;
+  // The logo is drawn in the middle of a strip as wide as the printable area, so it
+  // prints centred even on printers that ignore ESC a (centre) for raster images.
+  const widthPx = PRINT_DOTS[paperWidth];
+  const logoPx = paperWidth === '58mm' ? 96 : 120;
+  const heightPx = logoPx;
   const widthBytes = widthPx / 8;
+  const logoX = Math.round((widthPx - logoPx) / 2);
 
   const canvas = document.createElement('canvas');
   canvas.width = widthPx;
@@ -295,9 +307,12 @@ async function renderVelvoraLogoEscPos(paperWidth: PaperWidth): Promise<Uint8Arr
 
   const logoImg = await loadImageSafe(VELVORA_LOGO_PATH);
   if (logoImg) {
-    ctx.drawImage(logoImg, 0, 0, widthPx, heightPx);
+    ctx.drawImage(logoImg, logoX, 0, logoPx, logoPx);
   } else {
-    drawVelvoraMarkFallback(ctx, widthPx);
+    ctx.save();
+    ctx.translate(logoX, 0);
+    drawVelvoraMarkFallback(ctx, logoPx);
+    ctx.restore();
   }
 
   const imageData = ctx.getImageData(0, 0, widthPx, heightPx).data;
@@ -340,7 +355,7 @@ async function renderVelvoraLogoEscPos(paperWidth: PaperWidth): Promise<Uint8Arr
 }
 
 // ============================================================================
-// ESC/POS BINARY RECEIPT ENCODER (58mm = 32 cols, 80mm = 48 cols)
+// ESC/POS BINARY RECEIPT ENCODER (58mm = 32 cols, 80mm = 42 cols)
 // ============================================================================
 function toPrinterAscii(input: string): string {
   return String(input ?? '')
@@ -431,7 +446,7 @@ export async function buildEscPosReceiptWithLogo(
   paperWidth: PaperWidth,
   options?: { autoCut?: boolean; feedLines?: number }
 ): Promise<Uint8Array> {
-  const cols = paperWidth === '58mm' ? 32 : 48;
+  const cols = PRINT_COLS[paperWidth];
   const sep = '-'.repeat(cols);
   const doubleSep = '='.repeat(cols);
   const autoCut = options?.autoCut ?? true;
@@ -452,6 +467,8 @@ export async function buildEscPosReceiptWithLogo(
   };
 
   pushBytes(ESC, 0x40);
+  // Print area = safe width (GS W n), so nothing runs off the right edge
+  pushBytes(GS, 0x57, PRINT_DOTS[paperWidth] & 0xff, (PRINT_DOTS[paperWidth] >> 8) & 0xff);
   pushBytes(ESC, 0x61, 0x01);
 
   try {

@@ -73,7 +73,7 @@
   #velvora-thermal-print-root {
     position: static !important;
     margin: 0 auto !important;
-    padding: 3mm 3.5mm !important;
+    padding: 2mm 2mm !important;
     background: #ffffff !important;
     color: #000000 !important;
     box-shadow: none !important;
@@ -83,13 +83,15 @@
     break-inside: avoid !important;
   }
 
+  /* Printable width, not paper width: 58mm paper prints ~48mm, 80mm paper ~72mm.
+     Using the full paper width made the right side of the bill get cut off. */
   #velvora-thermal-print-root[data-paper="58mm"] {
-    width: 58mm !important;
+    width: 48mm !important;
     max-width: 100% !important;
   }
 
   #velvora-thermal-print-root[data-paper="80mm"] {
-    width: 80mm !important;
+    width: 72mm !important;
     max-width: 100% !important;
   }
 }
