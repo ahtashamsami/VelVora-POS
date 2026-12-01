@@ -95,3 +95,74 @@
     max-width: 100% !important;
   }
 }
+
+/* ---------- Glass view (optional, toggled per device) ----------
+   Frosted see-through panels over a soft blush/gold gradient.
+   The bill receipt ([data-paper]) always stays plain white. */
+html.theme-glass {
+  background:
+    radial-gradient(55vmax 55vmax at 0% 0%, rgba(214, 120, 145, 0.75), transparent 62%),
+    radial-gradient(50vmax 50vmax at 100% 0%, rgba(214, 172, 102, 0.7), transparent 62%),
+    radial-gradient(65vmax 65vmax at 85% 100%, rgba(140, 40, 75, 0.6), transparent 62%),
+    radial-gradient(55vmax 55vmax at 5% 100%, rgba(180, 140, 200, 0.55), transparent 62%),
+    linear-gradient(135deg, #F2D9E0 0%, #EEDFD2 50%, #E6CFD8 100%);
+  background-attachment: fixed;
+  min-height: 100%;
+}
+
+html.theme-glass body,
+html.theme-glass #root,
+html.theme-glass .velvora-app-shell {
+  background: transparent !important;
+}
+
+/* White cards, inputs and panels become frosted glass */
+html.theme-glass :is([class~="bg-white"], [class~="bg-white/95"], [class~="bg-white/90"]):not([data-paper], [data-paper] *) {
+  background-color: rgba(255, 255, 255, 0.42) !important;
+  border-color: rgba(255, 255, 255, 0.75) !important;
+  box-shadow: 0 8px 32px rgba(107, 30, 51, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+html.theme-glass button:is([class~="bg-white"]):not([data-paper] *):hover {
+  background-color: rgba(255, 255, 255, 0.75) !important;
+}
+
+/* Blur only the big fixed panels (sidebar, top bar, bottom bar, side menu).
+   Blur on cards would slow cheap phones and break pop-ups opened inside them. */
+html.theme-glass aside,
+html.theme-glass header,
+html.theme-glass nav[class~="fixed"],
+html.theme-glass [class~="fixed"][class~="inset-0"] > [class~="bg-white"] {
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+}
+
+/* Pop-up windows need to be easier to read over the dark overlay */
+html.theme-glass [class~="fixed"][class~="inset-0"] [class~="bg-white"]:not([data-paper], [data-paper] *) {
+  background-color: rgba(255, 255, 255, 0.82) !important;
+}
+
+/* Light ivory / blush fills turn into lighter glass */
+html.theme-glass :is([class~="bg-[#FAF7F4]"], [class~="bg-[#FAF7F4]/60"], [class~="bg-[#FAF7F4]/70"]):not([data-paper] *) {
+  background-color: rgba(255, 255, 255, 0.32) !important;
+}
+html.theme-glass :is([class~="bg-[#F8EFF1]"], [class~="bg-[#F8EFF1]/70"], [class~="bg-[#F8EFF1]/60"]):not([data-paper] *) {
+  background-color: rgba(248, 239, 241, 0.6) !important;
+}
+
+/* Soft white lines instead of beige lines */
+html.theme-glass :is([class~="border-[#E9DFD9]"], [class*="border-[#E9DFD9]"]):not([data-paper], [data-paper] *) {
+  border-color: rgba(255, 255, 255, 0.65) !important;
+}
+
+html.theme-glass input:not([type="checkbox"]):not([type="radio"]),
+html.theme-glass select,
+html.theme-glass textarea {
+  background-color: rgba(255, 255, 255, 0.6) !important;
+}
+
+@media print {
+  html.theme-glass,
+  html.theme-glass body {
+    background: #ffffff !important;
+  }
+}

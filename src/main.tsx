@@ -4,6 +4,9 @@ import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 import {isAndroidApp} from './lib/nativePlugins.ts';
+import {applyGlassView} from './lib/glassTheme.ts';
+
+applyGlassView();
 
 if (isAndroidApp()) {
   // The Android app already has its screens on the phone. A service worker would keep

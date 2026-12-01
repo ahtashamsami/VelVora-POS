@@ -73,6 +73,7 @@ import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { SwitchAccountModal } from './components/SwitchAccountModal.tsx';
 import { BiometricSetupModal } from './components/BiometricSetupModal.tsx';
+import { GlassViewToggle } from './components/GlassViewToggle.tsx';
 import { isBiometricSupportedApp } from './lib/biometricLogin.ts';
 import { APP_BUILD, isAndroidApp } from './lib/nativePlugins.ts';
 import {
@@ -756,6 +757,7 @@ export default function App() {
           </div>
           <PWAInstallButton variant="sidebar" />
           <div className="space-y-2">
+            <GlassViewToggle />
             {isBiometricSupportedApp() && (
               <button
                 type="button"
@@ -1198,6 +1200,7 @@ export default function App() {
               </div>
               <PWAInstallButton variant="sidebar" />
               <div className="space-y-2">
+                <GlassViewToggle size="lg" />
                 {isBiometricSupportedApp() && (
                   <button
                     type="button"
