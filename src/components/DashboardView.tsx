@@ -1,6 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Calendar, FileDown, Printer, RefreshCw, User } from 'lucide-react';
-import { apiRequest } from '../lib/api.ts';
+import { apiRequest, isNetworkOfflineError } from '../lib/api.ts';
+import {
+  buildLocalReport,
+  loadDashboardReport,
+  pendingOfflineBills,
+  saveDashboardReport,
+  withPendingOfflineBills,
+} from '../lib/offlineDashboard.ts';
+import { getPendingOfflineCount, subscribeOfflineSync, subscribeWorkspaceCache } from '../lib/offlineSync.ts';
 import { generateSalesReportPdf } from '../lib/pdfReport.ts';
 import type { AnalyticsReport, Bill, StoreSettings } from '../types/pos.ts';
 
@@ -33,27 +41,83 @@ export function DashboardView({
   const [report, setReport] = useState<AnalyticsReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [exportingPdf, setExportingPdf] = useState(false);
+  // Server report for the current filters (without offline bills); null when offline
+  const serverReport = useRef<AnalyticsReport | null>(null);
+  const [offlineView, setOfflineView] = useState(false);
+  const [unsyncedCount, setUnsyncedCount] = useState(0);
 
   const cur = settings.currencySymbol || 'Rs.';
 
-  async function fetchReport(from: string, to: string, salespersonId: string) {
-    setLoading(true);
+  /** Show the report with bills made offline (not synced yet) added on top. */
+  function showWithOfflineBills(from: string, to: string, salespersonId: string) {
+    const base =
+      serverReport.current ?? loadDashboardReport(from, to, salespersonId) ?? buildLocalReport(from, to, salespersonId);
+    setReport(withPendingOfflineBills(base, from, to, salespersonId));
+    setUnsyncedCount(pendingOfflineBills(from, to, salespersonId).length);
+  }
+
+  async function fetchReport(from: string, to: string, salespersonId: string, quiet = false) {
+    if (!quiet) setLoading(true);
     try {
       const spQuery = salespersonId ? `&salespersonId=${encodeURIComponent(salespersonId)}` : '';
       const data = await apiRequest<AnalyticsReport>(
         `/api/analytics?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${spQuery}`
       );
-      setReport(data);
+      serverReport.current = data;
+      saveDashboardReport(from, to, salespersonId, data);
+      setOfflineView(false);
+      showWithOfflineBills(from, to, salespersonId);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Failed to load analytics.', 'error');
+      if (isNetworkOfflineError(err)) {
+        // No internet: use the last saved numbers plus bills made on this device
+        serverReport.current = null;
+        setOfflineView(true);
+        showWithOfflineBills(from, to, salespersonId);
+      } else {
+        onNotify(err instanceof Error ? err.message : 'Failed to load analytics.', 'error');
+      }
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }
 
+  const filters = useRef({ fromDate, toDate, selectedSalespersonId });
+  filters.current = { fromDate, toDate, selectedSalespersonId };
+
   useEffect(() => {
+    serverReport.current = null;
     void fetchReport(fromDate, toDate, selectedSalespersonId);
   }, [fromDate, toDate, selectedSalespersonId]);
+
+  // A bill saved offline shows at once; when offline bills finish syncing, reload the day's totals from the server.
+  useEffect(() => {
+    let lastPending = getPendingOfflineCount();
+    const refreshLocal = () => {
+      const f = filters.current;
+      showWithOfflineBills(f.fromDate, f.toDate, f.selectedSalespersonId);
+    };
+    const unsubCache = subscribeWorkspaceCache(refreshLocal);
+    const unsubSync = subscribeOfflineSync(() => {
+      const pending = getPendingOfflineCount();
+      const f = filters.current;
+      if (pending < lastPending) {
+        void fetchReport(f.fromDate, f.toDate, f.selectedSalespersonId, true);
+      } else {
+        refreshLocal();
+      }
+      lastPending = pending;
+    });
+    const onOnline = () => {
+      const f = filters.current;
+      void fetchReport(f.fromDate, f.toDate, f.selectedSalespersonId, true);
+    };
+    window.addEventListener('online', onOnline);
+    return () => {
+      unsubCache();
+      unsubSync();
+      window.removeEventListener('online', onOnline);
+    };
+  }, []);
 
   async function handleExportPdf() {
     if (!report) return;
@@ -107,15 +171,28 @@ export function DashboardView({
       accent: false,
     },
     {
-      label: 'Credit Sale',
-      value: `${cur} ${(report?.summary.creditSale ?? 0).toLocaleString()}`,
-      sub: 'Outstanding receivable',
+      label: 'Online Orders',
+      value: `${cur} ${(report?.summary.onlineSale ?? 0).toLocaleString()}`,
+      sub:
+        report && (report.summary.onlinePendingCount ?? 0) > 0
+          ? `${report.summary.onlineOrdersCount ?? 0} delivered · ${report.summary.onlinePendingCount} pending (${cur} ${(report.summary.onlinePendingTotal ?? 0).toLocaleString()})`
+          : `${report?.summary.onlineOrdersCount ?? 0} delivered (COD)`,
       accent: false,
     },
   ];
 
   return (
     <div className="space-y-6">
+      {(offlineView || unsyncedCount > 0) && (
+        <div className="rounded-xl border border-[#F2D7A6] bg-[#FFF8EC] px-4 py-3 text-xs text-[#8A5A12]">
+          {offlineView
+            ? 'No internet. Showing the last saved numbers plus bills made on this device.'
+            : 'Showing all bills, including ones saved offline.'}
+          {unsyncedCount > 0 &&
+            ` ${unsyncedCount} offline bill${unsyncedCount === 1 ? '' : 's'} will sync when the internet is back, and the totals will update by themselves.`}
+        </div>
+      )}
+
       {/* Date Range Controls, Staff Filter & Sales PDF Action */}
       <section className="bg-white border border-[#E9DFD9] rounded-xl p-4 sm:p-5">
         <div className="flex items-center justify-between gap-2 mb-3">
