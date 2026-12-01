@@ -2,6 +2,7 @@ import { billBarcodeValue, code128Modules } from './billBarcode.ts';
 import { VELVORA_LOGO_PATH } from '../types/pos.ts';
 import type { PaperWidth, ReceiptPayload } from '../types/pos.ts';
 import { isNativeSppBluetooth } from './nativeBluetoothShim.ts';
+import { printBytesViaSerial } from './serialPrinter.ts';
 
 export interface DevicePrinterConfig {
   paperWidthOverride: PaperWidth | 'store-default';
@@ -1492,11 +1493,17 @@ export async function printViaBluetooth(
   paperWidth: PaperWidth,
   config: DevicePrinterConfig = loadDevicePrinterConfig()
 ): Promise<string> {
-  const characteristic = await ensureConnectedBleCharacteristic();
   const escposBytes = await buildEscPosReceiptWithLogo(payload, paperWidth, {
     autoCut: config.autoCut,
     feedLines: config.feedLines,
   });
+
+  // On a computer: a Bluetooth Classic printer set up as a COM port (Web Serial)
+  if (!isNativeSppBluetooth() && (await printBytesViaSerial(escposBytes))) {
+    return 'Printed 80mm receipt on the computer printer port.';
+  }
+
+  const characteristic = await ensureConnectedBleCharacteristic();
 
   const startedAt = performance.now();
   // Android app prints over Bluetooth Classic (SPP), which takes large writes in one go.
