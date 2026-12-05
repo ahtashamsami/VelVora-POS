@@ -18,6 +18,7 @@ import {
   X,
   Fingerprint,
   Globe,
+  Truck,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -66,6 +67,7 @@ import { ReturnsView } from './components/ReturnsView.tsx';
 import { CustomersView } from './components/CustomersView.tsx';
 import { StaffView } from './components/StaffView.tsx';
 import { AuditLogView } from './components/AuditLogView.tsx';
+import { VendorsView } from './components/VendorsView.tsx';
 import { OnlineOrdersView } from './components/OnlineOrdersView.tsx';
 import { PrinterAndHostingView } from './components/PrinterAndHostingView.tsx';
 import { ThermalReceipt } from './components/ThermalReceipt.tsx';
@@ -105,6 +107,7 @@ type NavTab =
   | 'customers'
   | 'staff'
   | 'audit-log'
+  | 'vendors'
   | 'printer';
 
 function hasPerm(user: AuthUser | null, perm: PagePermission): boolean {
@@ -124,6 +127,7 @@ const TAB_ORDER: NavTab[] = [
   'customers',
   'staff',
   'audit-log',
+  'vendors',
   'printer',
 ];
 
@@ -132,7 +136,7 @@ function resolveDefaultTab(u: AuthUser): NavTab {
   if (hasPerm(u, 'dashboard') && (tier === 'owner' || tier === 'manager')) return 'dashboard';
   if (hasPerm(u, 'new-sale')) return 'new-sale';
   for (const tab of TAB_ORDER) {
-    if (tab !== 'online-orders' && hasPerm(u, tab)) return tab;
+    if (tab !== 'online-orders' && tab !== 'vendors' && hasPerm(u, tab)) return tab;
   }
   return 'new-sale';
 }
@@ -641,7 +645,11 @@ export default function App() {
   const canStaff = hasPerm(user, 'staff');
   const canAuditLog = hasPerm(user, 'audit-log');
   const canPrinter = hasPerm(user, 'printer');
-  const canViewWholesale = canViewWholesalePrice(user);
+  // Wholesale price/tier was removed from the app (owner asked, 2026-12). Every
+  // screen now sells at the retail price only; old wholesale bills still show.
+  const canViewWholesale = false;
+  // Vendors (supplier purchase record) is for the owner (admin) only.
+  const canVendors = user.role === 'admin';
   const activeTierLabel = getAccountTierLabel(getAccountTier(user));
 
   const holdCount = bills.filter((b) => b.status === 'hold').length;
@@ -672,6 +680,7 @@ export default function App() {
     { id: 'customers', label: 'Customers & Credit', shortLabel: 'Clients', icon: Users, allowed: canCustomers },
     { id: 'staff', label: 'Staff & Payroll', shortLabel: 'Staff', icon: UserCog, allowed: canStaff },
     { id: 'audit-log', label: 'Audit Log', shortLabel: 'Audit', icon: ShieldCheck, allowed: canAuditLog },
+    { id: 'vendors', label: 'Vendors & Purchases', shortLabel: 'Vendors', icon: Truck, allowed: canVendors },
     {
       id: 'printer',
       label: 'Printers & Bluetooth',
@@ -1079,6 +1088,10 @@ export default function App() {
 
           {effectiveTab === 'audit-log' && canAuditLog && (
             <AuditLogView onNotify={notify} />
+          )}
+
+          {effectiveTab === 'vendors' && canVendors && (
+            <VendorsView settings={settings} onNotify={notify} />
           )}
 
           {effectiveTab === 'printer' && canPrinter && (

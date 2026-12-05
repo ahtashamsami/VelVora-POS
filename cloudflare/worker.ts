@@ -9,6 +9,7 @@ import {
   verifySessionToken,
 } from './security.ts';
 import { ensureShopSchema, handleShopAdmin, handleShopPublic } from './shop.ts';
+import { handleVendors } from './vendors.ts';
 import { generateBridgeScript } from '../server/bridgeTemplate.ts';
 import {
   ALL_PAGE_PERMISSIONS,
@@ -1125,6 +1126,13 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
       recordAuditLog(db, { ...p, action: p.action as AuditLogAction, actor: authUser }),
   });
   if (shopAdmin) return shopAdmin;
+
+  const vendorsRes = await handleVendors(request, db, respond, {
+    user: authUser,
+    audit: (p) =>
+      recordAuditLog(db, { ...p, action: p.action as AuditLogAction, actor: authUser }),
+  });
+  if (vendorsRes) return vendorsRes;
 
   if (method === 'GET' && path === '/api/auth/me') {
     return respond({ user: authUser });
@@ -3474,6 +3482,8 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
     if (action && action !== 'all') {
       if (action === 'staff') {
         clauses.push("action IN ('staff_created', 'staff_updated', 'staff_resigned', 'staff_deleted', 'salary_released')");
+      } else if (action === 'vendor') {
+        clauses.push("action IN ('vendor_deleted', 'vendor_entry_deleted')");
       } else {
         clauses.push('action = ?');
         params.push(action);
