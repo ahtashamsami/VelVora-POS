@@ -2,6 +2,8 @@ plugins {
     id 'com.android.application'
 }
 
+def buildNumber = (System.getenv('BUILD_NUMBER') ?: '1') as Integer
+
 android {
     namespace 'com.velvora.scanner'
     compileSdk 34
@@ -10,8 +12,8 @@ android {
         applicationId 'com.velvora.scanner'
         minSdk 24
         targetSdk 34
-        versionCode (System.getenv('BUILD_NUMBER') ?: '1').toInteger()
-        versionName "1.0." + (System.getenv('BUILD_NUMBER') ?: '1')
+        versionCode buildNumber
+        versionName "1.0.${buildNumber}"
     }
 
     signingConfigs {
