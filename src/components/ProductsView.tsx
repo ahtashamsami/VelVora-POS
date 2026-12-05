@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Edit2, Globe, ImagePlus, Lock, Minus, Plus, Search, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Edit2, Globe, ImagePlus, Layers, Lock, Minus, Plus, Search, Trash2, X } from 'lucide-react';
 import { ShopPhotoModal } from './ShopPhotoModal.tsx';
 import { buildApiUrl } from '../lib/api.ts';
 import { tryOfflineLogin } from '../lib/offlineSession.ts';
@@ -35,6 +35,32 @@ interface ProductFormState {
   costPrice: string;
   stock: string;
   lowStockThreshold: string;
+}
+
+/** One size line when adding the same product in several sizes. */
+interface SizeRow {
+  key: number;
+  size: string;
+  stock: string;
+  sku: string;
+  /** True once the user typed or scanned a code; then we stop auto-filling it. */
+  skuTouched: boolean;
+}
+
+const BRA_SIZES = ['30B', '32B', '34B', '36B', '38B', '32C', '34C', '36C', '38C', '40C', '34D', '36D', '38D'];
+const LETTER_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
+
+let sizeRowKey = 1;
+
+function codeForSize(base: string, size: string): string {
+  const b = base.trim().toUpperCase();
+  const sz = size.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '');
+  if (!b) return sz;
+  return sz ? `${b}-${sz}` : b;
+}
+
+function newSizeRow(base: string, size = '', stock = ''): SizeRow {
+  return { key: sizeRowKey++, size, stock, sku: codeForSize(base, size), skuTouched: false };
 }
 
 const EMPTY_FORM: ProductFormState = {
@@ -76,6 +102,10 @@ export function ProductsView({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [shopProduct, setShopProduct] = useState<Product | null>(null);
+  const [multiSize, setMultiSize] = useState(false);
+  const [sizeRows, setSizeRows] = useState<SizeRow[]>([]);
+  /** Sizes that already exist for the product we're adding more sizes to. */
+  const [existingSizes, setExistingSizes] = useState<string[]>([]);
 
   const categories = useMemo(() => {
     const s = new Set<string>(['All', ...DEFAULT_CATEGORIES]);
@@ -122,7 +152,78 @@ export function ProductsView({
       ...EMPTY_FORM,
       sku: `VLV-${Math.floor(1000 + Math.random() * 9000)}`,
     });
+    setMultiSize(false);
+    setSizeRows([]);
+    setExistingSizes([]);
     setModalOpen(true);
+  }
+
+  /** Add more sizes of an existing product (same name, colour and prices). */
+  function openAddSizesModal(product: Product) {
+    const siblings = products.filter(
+      (p) =>
+        p.name.trim().toLowerCase() === product.name.trim().toLowerCase() &&
+        p.color.trim().toLowerCase() === product.color.trim().toLowerCase()
+    );
+    const sizeTail = `-${product.size.toUpperCase().replace(/[^A-Z0-9]+/g, '')}`;
+    const sku = product.sku.toUpperCase();
+    const base = sku.endsWith(sizeTail) && sku.length > sizeTail.length ? sku.slice(0, -sizeTail.length) : sku;
+    setEditingProduct(null);
+    setForm({
+      name: product.name,
+      sku: base,
+      category: product.category,
+      size: '',
+      color: product.color,
+      retailPrice: String(product.retailPrice),
+      wholesalePrice: String(product.wholesalePrice),
+      costPrice: String(product.costPrice),
+      stock: '0',
+      lowStockThreshold: String(product.lowStockThreshold),
+    });
+    setMultiSize(true);
+    setSizeRows([newSizeRow(base)]);
+    setExistingSizes(siblings.map((p) => p.size));
+    setModalOpen(true);
+  }
+
+  function updateBaseCode(code: string) {
+    setForm((f) => ({ ...f, sku: code }));
+    setSizeRows((rows) => rows.map((r) => (r.skuTouched ? r : { ...r, sku: codeForSize(code, r.size) })));
+  }
+
+  function updateSizeRow(key: number, patch: Partial<SizeRow>) {
+    setSizeRows((rows) =>
+      rows.map((r) => {
+        if (r.key !== key) return r;
+        const next = { ...r, ...patch };
+        if (patch.size !== undefined && !next.skuTouched) next.sku = codeForSize(form.sku, next.size);
+        return next;
+      })
+    );
+  }
+
+  function toggleQuickSize(size: string) {
+    setSizeRows((rows) => {
+      const has = rows.find((r) => r.size.trim().toUpperCase() === size.toUpperCase());
+      if (has) return rows.filter((r) => r.key !== has.key);
+      // Fill an empty row first, otherwise add a new one.
+      const empty = rows.find((r) => !r.size.trim());
+      if (empty) {
+        return rows.map((r) =>
+          r.key === empty.key ? { ...r, size, sku: r.skuTouched ? r.sku : codeForSize(form.sku, size) } : r
+        );
+      }
+      return [...rows, newSizeRow(form.sku, size)];
+    });
+  }
+
+  function switchToMultiSize(on: boolean) {
+    setMultiSize(on);
+    if (on && sizeRows.length === 0) {
+      // Start with one empty line; tapping a size chip fills it.
+      setSizeRows([newSizeRow(form.sku)]);
+    }
   }
 
   function openEditModal(product: Product) {
@@ -142,8 +243,91 @@ export function ProductsView({
     setModalOpen(true);
   }
 
+  async function handleSaveMultiSize() {
+    const rows = sizeRows
+      .map((r) => ({ ...r, size: r.size.trim(), sku: r.sku.trim().toUpperCase() }))
+      .filter((r) => r.size || r.skuTouched || (r.stock && r.stock !== '0'));
+    if (rows.length === 0) {
+      onNotify('Add at least one size.', 'error');
+      return;
+    }
+    const seenSizes = new Set<string>();
+    const seenCodes = new Set<string>();
+    for (const r of rows) {
+      if (!r.size) {
+        onNotify('Every row needs a size (for example 34B).', 'error');
+        return;
+      }
+      if (!r.sku) {
+        onNotify(`Size ${r.size} needs a code / barcode.`, 'error');
+        return;
+      }
+      const sz = r.size.toUpperCase();
+      if (seenSizes.has(sz)) {
+        onNotify(`Size ${r.size} is added twice.`, 'error');
+        return;
+      }
+      if (existingSizes.some((x) => x.trim().toUpperCase() === sz)) {
+        onNotify(`Size ${r.size} already exists for this product. Use + / − on its row to change stock.`, 'error');
+        return;
+      }
+      if (seenCodes.has(r.sku)) {
+        onNotify(`Code ${r.sku} is used for two sizes. Each size needs its own code.`, 'error');
+        return;
+      }
+      const clash = products.find((p) => p.sku.trim().toUpperCase() === r.sku);
+      if (clash) {
+        onNotify(`Code ${r.sku} is already used by ${clash.name} (${clash.size}).`, 'error');
+        return;
+      }
+      seenSizes.add(sz);
+      seenCodes.add(r.sku);
+    }
+
+    setSaving(true);
+    const saved: number[] = [];
+    let anyOffline = false;
+    try {
+      for (const r of rows) {
+        const res = await saveProductOfflineSafe(null, {
+          name: form.name.trim(),
+          sku: r.sku,
+          category: form.category.trim(),
+          size: r.size,
+          color: form.color.trim(),
+          retailPrice: Number(form.retailPrice) || 0,
+          wholesalePrice: Number(form.wholesalePrice) || 0,
+          costPrice: Number(form.costPrice) || 0,
+          stock: Math.max(0, Math.floor(Number(r.stock) || 0)),
+          lowStockThreshold: Math.floor(Number(form.lowStockThreshold) || 5),
+        });
+        if (res.offline) anyOffline = true;
+        saved.push(r.key);
+      }
+      onNotify(
+        `Added ${form.name.trim()} in ${rows.length} size${rows.length === 1 ? '' : 's'}: ${rows
+          .map((r) => r.size)
+          .join(', ')}${anyOffline ? ' (offline, will sync when online)' : ''}.`,
+        'success'
+      );
+      setModalOpen(false);
+    } catch (err) {
+      // Keep only the sizes that did not save, so trying again won't add duplicates.
+      setSizeRows((cur) => cur.filter((r) => !saved.includes(r.key)));
+      const msg = err instanceof Error ? err.message : 'Failed to save product.';
+      onNotify(saved.length ? `${saved.length} size(s) saved. Then: ${msg}` : msg, 'error');
+    } finally {
+      setSaving(false);
+      if (saved.length) await onRefresh().catch(() => undefined);
+    }
+  }
+
   async function handleSaveProduct(e: React.FormEvent) {
     e.preventDefault();
+    if (multiSize && !editingProduct) {
+      await handleSaveMultiSize();
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -427,6 +611,15 @@ export function ProductsView({
                             </button>
                             <button
                               type="button"
+                              onClick={() => openAddSizesModal(p)}
+                              aria-label={`Add more sizes of ${p.name}`}
+                              title="Add more sizes"
+                              className="w-9 h-9 rounded-lg hover:bg-[#FAF7F4] inline-flex items-center justify-center text-[#6E5A56] hover:text-[#6B1E33] cursor-pointer"
+                            >
+                              <Layers className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => openEditModal(p)}
                               aria-label={`Edit ${p.name}`}
                               className="w-9 h-9 rounded-lg hover:bg-[#FAF7F4] inline-flex items-center justify-center text-[#6E5A56] hover:text-[#2B1D1B] cursor-pointer"
@@ -503,7 +696,7 @@ export function ProductsView({
           <div className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl border border-[#E9DFD9] max-h-[90vh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-[#E9DFD9] flex items-center justify-between sticky top-0 bg-white">
               <h3 className="font-display text-2xl font-semibold text-[#2B1D1B]">
-                {editingProduct ? 'Edit Product' : 'Add New Product'}
+                {editingProduct ? 'Edit Product' : existingSizes.length ? 'Add More Sizes' : 'Add New Product'}
               </h3>
               <button
                 type="button"
@@ -515,6 +708,31 @@ export function ProductsView({
             </div>
 
             <form onSubmit={handleSaveProduct} className="p-5 space-y-4">
+              {!editingProduct && existingSizes.length === 0 && (
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#FAF7F4] border border-[#E9DFD9]" role="group" aria-label="Sizes">
+                  <button
+                    type="button"
+                    onClick={() => switchToMultiSize(false)}
+                    aria-pressed={!multiSize}
+                    className={`h-10 rounded-lg text-xs font-semibold cursor-pointer ${
+                      !multiSize ? 'bg-white text-[#6B1E33] shadow-sm border border-[#E9DFD9]' : 'text-[#6E5A56]'
+                    }`}
+                  >
+                    One size
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchToMultiSize(true)}
+                    aria-pressed={multiSize}
+                    className={`h-10 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                      multiSize ? 'bg-white text-[#6B1E33] shadow-sm border border-[#E9DFD9]' : 'text-[#6E5A56]'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    Many sizes
+                  </button>
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <label className="block sm:col-span-2">
                   <span className="text-xs font-medium text-[#6E5A56]">Product Name</span>
@@ -529,13 +747,15 @@ export function ProductsView({
                 </label>
 
                 <label className="block">
-                  <span className="text-xs font-medium text-[#6E5A56]">SKU / Code</span>
+                  <span className="text-xs font-medium text-[#6E5A56]">
+                    {multiSize && !editingProduct ? 'Main Code (sizes get -34B etc.)' : 'SKU / Code'}
+                  </span>
                   <span className="relative block mt-1">
                     <input
                       type="text"
-                      required
+                      required={!(multiSize && !editingProduct)}
                       value={form.sku}
-                      onChange={(e) => setForm({ ...form, sku: e.target.value })}
+                      onChange={(e) => updateBaseCode(e.target.value)}
                       placeholder="VLV-BR105 or scan barcode"
                       className="w-full h-11 pl-3 pr-11 rounded-lg border border-[#E9DFD9] font-mono text-sm focus:outline-none focus:border-[#6B1E33]"
                     />
@@ -546,8 +766,8 @@ export function ProductsView({
                             p.sku.trim().toLowerCase() === code.trim().toLowerCase() &&
                             p.id !== editingProduct?.id
                         );
-                        setForm((f) => ({ ...f, sku: code }));
-                        if (clash) onNotify(`Code ${code} is already used by ${clash.name}.`, 'error');
+                        updateBaseCode(code);
+                        if (clash && !(multiSize && !editingProduct)) onNotify(`Code ${code} is already used by ${clash.name}.`, 'error');
                       }}
                       onError={(m) => onNotify(m, 'error')}
                     />
@@ -569,6 +789,7 @@ export function ProductsView({
                   </select>
                 </label>
 
+                {!(multiSize && !editingProduct) && (
                 <label className="block">
                   <span className="text-xs font-medium text-[#6E5A56]">Size</span>
                   <input
@@ -580,6 +801,7 @@ export function ProductsView({
                     className="mt-1 w-full h-11 px-3 rounded-lg border border-[#E9DFD9] text-sm focus:outline-none focus:border-[#6B1E33]"
                   />
                 </label>
+                )}
 
                 <label className="block">
                   <span className="text-xs font-medium text-[#6E5A56]">Color</span>
@@ -593,6 +815,7 @@ export function ProductsView({
                   />
                 </label>
 
+                {!(multiSize && !editingProduct) && (
                 <label className="block">
                   <span className="text-xs font-medium text-[#6E5A56]">Stock Quantity</span>
                   <input
@@ -604,6 +827,122 @@ export function ProductsView({
                     className="mt-1 w-full h-11 px-3 rounded-lg border border-[#E9DFD9] font-mono tabular-nums text-sm focus:outline-none focus:border-[#6B1E33]"
                   />
                 </label>
+                )}
+
+                {multiSize && !editingProduct && (
+                  <div className="sm:col-span-2 rounded-xl border border-[#E9DFD9] bg-[#FAF7F4]/60 p-3 space-y-3">
+                    <div>
+                      <div className="text-xs font-semibold text-[#2B1D1B]">Sizes, stock and code</div>
+                      <p className="text-[11px] text-[#6E5A56] mt-0.5">
+                        Tap sizes to add them. Each size gets its own stock and its own code / barcode (you can scan the
+                        printed barcode instead).
+                      </p>
+                      {existingSizes.length > 0 && (
+                        <p className="text-[11px] text-[#6E5A56] mt-1">
+                          Already added: <strong className="text-[#2B1D1B]">{existingSizes.join(', ')}</strong>
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(form.category === 'Bras' || form.category === 'Lingerie Sets' ? BRA_SIZES : LETTER_SIZES)
+                        .filter((sz) => !existingSizes.some((x) => x.trim().toUpperCase() === sz))
+                        .map((sz) => {
+                          const on = sizeRows.some((r) => r.size.trim().toUpperCase() === sz);
+                          return (
+                            <button
+                              key={sz}
+                              type="button"
+                              onClick={() => toggleQuickSize(sz)}
+                              aria-pressed={on}
+                              className={`h-8 min-w-[44px] px-2.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                                on
+                                  ? 'bg-[#6B1E33] border-[#6B1E33] text-white'
+                                  : 'bg-white border-[#E9DFD9] text-[#2B1D1B] hover:border-[#6B1E33]'
+                              }`}
+                            >
+                              {sz}
+                            </button>
+                          );
+                        })}
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-[64px_64px_1fr_32px] gap-1.5 text-[10px] font-semibold text-[#6E5A56] uppercase tracking-wide px-0.5">
+                        <span>Size</span>
+                        <span>Stock</span>
+                        <span>Code / Barcode</span>
+                        <span />
+                      </div>
+                      {sizeRows.map((r) => (
+                        <div key={r.key} className="grid grid-cols-[64px_64px_1fr_32px] gap-1.5 items-center">
+                          <input
+                            type="text"
+                            value={r.size}
+                            onChange={(e) => updateSizeRow(r.key, { size: e.target.value })}
+                            placeholder="34B"
+                            aria-label="Size"
+                            className="h-10 px-2 rounded-lg border border-[#E9DFD9] bg-white text-sm font-semibold focus:outline-none focus:border-[#6B1E33]"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            inputMode="numeric"
+                            value={r.stock}
+                            onChange={(e) => updateSizeRow(r.key, { stock: e.target.value })}
+                            placeholder="0"
+                            aria-label={`Stock for size ${r.size || ''}`}
+                            className="h-10 px-2 rounded-lg border border-[#E9DFD9] bg-white font-mono tabular-nums text-sm focus:outline-none focus:border-[#6B1E33]"
+                          />
+                          <span className="relative block min-w-0">
+                            <input
+                              type="text"
+                              value={r.sku}
+                              onChange={(e) => updateSizeRow(r.key, { sku: e.target.value, skuTouched: true })}
+                              placeholder="Code"
+                              aria-label={`Code for size ${r.size || ''}`}
+                              className="w-full h-10 pl-2 pr-10 rounded-lg border border-[#E9DFD9] bg-white font-mono text-xs focus:outline-none focus:border-[#6B1E33]"
+                            />
+                            <ScanButton
+                              onScan={(code) => {
+                                updateSizeRow(r.key, { sku: code, skuTouched: true });
+                                const clash = products.find(
+                                  (p) => p.sku.trim().toLowerCase() === code.trim().toLowerCase()
+                                );
+                                if (clash) onNotify(`Code ${code} is already used by ${clash.name}.`, 'error');
+                              }}
+                              onError={(m) => onNotify(m, 'error')}
+                            />
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSizeRows((rows) => rows.filter((x) => x.key !== r.key))}
+                            aria-label={`Remove size ${r.size}`}
+                            className="w-8 h-10 rounded-lg inline-flex items-center justify-center text-[#6E5A56] hover:text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setSizeRows((rows) => [...rows, newSizeRow(form.sku)])}
+                        className="w-full h-9 rounded-lg border border-dashed border-[#C9B6AE] text-xs font-semibold text-[#6B1E33] inline-flex items-center justify-center gap-1 hover:bg-white cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Add another size
+                      </button>
+                      {sizeRows.some((r) => r.size.trim()) && (
+                        <p className="text-[11px] text-[#6E5A56]">
+                          Total stock:{' '}
+                          <strong className="font-mono tabular-nums text-[#2B1D1B]">
+                            {sizeRows.reduce((t, r) => t + Math.max(0, Math.floor(Number(r.stock) || 0)), 0)}
+                          </strong>{' '}
+                          in {sizeRows.filter((r) => r.size.trim()).length} sizes
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 <label className="block">
                   <span className="text-xs font-medium text-[#6E5A56]">Retail Price ({cur})</span>
@@ -670,7 +1009,16 @@ export function ProductsView({
                   disabled={saving}
                   className="flex-1 h-11 rounded-lg bg-[#6B1E33] hover:bg-[#541627] text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
                 >
-                  {saving ? 'Saving...' : editingProduct ? 'Save Changes' : 'Add Product'}
+                  {saving
+                    ? 'Saving...'
+                    : editingProduct
+                      ? 'Save Changes'
+                      : multiSize
+                        ? (() => {
+                            const n = sizeRows.filter((r) => r.size.trim()).length;
+                            return n ? `Add ${n} Size${n === 1 ? '' : 's'}` : 'Add Sizes';
+                          })()
+                        : 'Add Product'}
                 </button>
               </div>
             </form>
