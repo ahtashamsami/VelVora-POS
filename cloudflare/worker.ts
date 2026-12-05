@@ -1866,7 +1866,7 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
     const body = await readBody(request);
     const name = cleanStr(body.name, 120);
     const sku = cleanStr(body.sku, 40).toUpperCase() || `VLV-${Date.now().toString().slice(-5)}`;
-    const category = cleanStr(body.category, 60) || 'Bras';
+    const category = cleanStr(body.category, 60) || 'Bra';
     const size = cleanStr(body.size, 30) || 'Free Size';
     const color = cleanStr(body.color, 40) || 'Classic';
     const rack = cleanStr(body.rack, 40);
@@ -1960,7 +1960,7 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
     const body = await readBody(request);
     const name = cleanStr(body.name, 120);
     const sku = cleanStr(body.sku, 40).toUpperCase();
-    const category = cleanStr(body.category, 60) || 'Bras';
+    const category = cleanStr(body.category, 60) || 'Bra';
     const size = cleanStr(body.size, 30) || 'Free Size';
     const color = cleanStr(body.color, 40) || 'Classic';
     const rack = cleanStr(body.rack, 40);

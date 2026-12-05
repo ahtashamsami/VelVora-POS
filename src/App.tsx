@@ -68,6 +68,7 @@ import { CustomersView } from './components/CustomersView.tsx';
 import { StaffView } from './components/StaffView.tsx';
 import { AuditLogView } from './components/AuditLogView.tsx';
 import { VendorsView } from './components/VendorsView.tsx';
+import { flushVendorQueue, getPendingVendorChanges } from './lib/vendorsOffline.ts';
 import { OnlineOrdersView } from './components/OnlineOrdersView.tsx';
 import { PrinterAndHostingView } from './components/PrinterAndHostingView.tsx';
 import { ThermalReceipt } from './components/ThermalReceipt.tsx';
@@ -454,6 +455,8 @@ export default function App() {
     }
 
     const handleOnline = () => {
+      // Vendor changes made offline (owner only) go up as soon as we are back online.
+      if (getPendingVendorChanges() > 0) void flushVendorQueue();
       if (hasPendingOfflineMutations()) {
         void runOfflineSync(true);
       } else {
@@ -1091,7 +1094,7 @@ export default function App() {
           )}
 
           {effectiveTab === 'vendors' && canVendors && (
-            <VendorsView settings={settings} onNotify={notify} />
+            <VendorsView settings={settings} currentUserName={user.displayName} onNotify={notify} />
           )}
 
           {effectiveTab === 'printer' && canPrinter && (

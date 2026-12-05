@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Banknote,
@@ -11,11 +11,21 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import { apiRequest, isNetworkOfflineError } from '../lib/api.ts';
+import {
+  addEntryLocal,
+  deleteEntryLocal,
+  deleteVendorLocal,
+  getCachedVendors,
+  getPendingVendorChanges,
+  loadVendors as loadVendorsData,
+  saveVendorLocal,
+} from '../lib/vendorsOffline.ts';
+import { subscribeServerReachable } from '../lib/api.ts';
 import type { StoreSettings, Vendor, VendorEntry, VendorEntryType } from '../types/pos.ts';
 
 interface VendorsViewProps {
   settings: StoreSettings;
+  currentUserName: string;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
 }
 
@@ -35,18 +45,21 @@ function fmtDate(s: string | null): string {
 }
 
 function errMsg(err: unknown, fallback: string): string {
-  if (isNetworkOfflineError(err)) return 'Internet nahi hai. Vendors ke liye online hona zaroori hai.';
   return err instanceof Error ? err.message : fallback;
 }
 
 type VendorForm = { name: string; phone: string; address: string; notes: string };
 const EMPTY_VENDOR: VendorForm = { name: '', phone: '', address: '', notes: '' };
 
-export function VendorsView({ settings, onNotify }: VendorsViewProps) {
+export function VendorsView({ settings, currentUserName, onNotify }: VendorsViewProps) {
   const cur = settings.currencySymbol || 'Rs.';
   const money = (n: number) => `${cur} ${Math.round(n).toLocaleString()}`;
 
-  const [vendors, setVendors] = useState<Vendor[]>([]);
+  // Start from the saved copy so the screen opens at once, even offline.
+  const [vendors, setVendors] = useState<Vendor[]>(() => getCachedVendors().vendors);
+  const [allEntries, setAllEntries] = useState<VendorEntry[]>(() => getCachedVendors().entries);
+  const [offline, setOffline] = useState(false);
+  const [pending, setPending] = useState(() => getPendingVendorChanges());
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
 
@@ -55,21 +68,38 @@ export function VendorsView({ settings, onNotify }: VendorsViewProps) {
   const [vendorForm, setVendorForm] = useState<VendorForm>(EMPTY_VENDOR);
   const [saving, setSaving] = useState(false);
 
-  const [openVendor, setOpenVendor] = useState<Vendor | null>(null);
-  const [entries, setEntries] = useState<VendorEntry[]>([]);
-  const [entriesLoading, setEntriesLoading] = useState(false);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const openVendor = vendors.find((v) => v.id === openId) ?? null;
+  const openNameRef = useRef('');
+  openNameRef.current = openVendor?.name ?? openNameRef.current;
+  const entries = useMemo(
+    () => (openVendor ? allEntries.filter((e) => e.vendorId === openVendor.id) : []),
+    [allEntries, openVendor]
+  );
+  const entriesLoading = false;
 
-  const [entryType, setEntryType] = useState<VendorEntryType | null>(null);
-  const [entryDate, setEntryDate] = useState(todayStr());
-  const [entryAmount, setEntryAmount] = useState('');
-  const [entryDesc, setEntryDesc] = useState('');
-  const [entryRef, setEntryRef] = useState('');
+  const showLocal = useCallback(() => {
+    const c = getCachedVendors();
+    setVendors(c.vendors);
+    setAllEntries(c.entries);
+    setPending(getPendingVendorChanges());
+  }, []);
 
   const loadVendors = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiRequest<{ vendors: Vendor[] }>('/api/vendors');
+      const res = await loadVendorsData();
+      // A vendor made offline gets a new id from the server: keep it open.
+      setOpenId((prev) => {
+        if (prev == null || res.vendors.some((v) => v.id === prev)) return prev;
+        const name = openNameRef.current.toLowerCase();
+        return res.vendors.find((v) => v.name.toLowerCase() === name)?.id ?? null;
+      });
       setVendors(res.vendors);
+      setAllEntries(res.entries);
+      setOffline(res.offline);
+      setPending(getPendingVendorChanges());
+      if (res.syncErrors.length > 0) onNotify(res.syncErrors[0], 'error');
     } catch (err) {
       onNotify(errMsg(err, 'Vendors load nahi ho sake.'), 'error');
     } finally {
@@ -77,27 +107,25 @@ export function VendorsView({ settings, onNotify }: VendorsViewProps) {
     }
   }, [onNotify]);
 
-  const loadEntries = useCallback(
-    async (vendorId: number) => {
-      setEntriesLoading(true);
-      try {
-        const res = await apiRequest<{ vendor: Vendor; entries: VendorEntry[] }>(
-          `/api/vendors/${vendorId}/entries`
-        );
-        setOpenVendor(res.vendor);
-        setEntries(res.entries);
-      } catch (err) {
-        onNotify(errMsg(err, 'Record load nahi ho saka.'), 'error');
-      } finally {
-        setEntriesLoading(false);
-      }
-    },
-    [onNotify]
-  );
-
   useEffect(() => {
     void loadVendors();
+    const onBack = () => void loadVendors();
+    window.addEventListener('online', onBack);
+    const unsub = subscribeServerReachable((ok) => {
+      if (ok && getPendingVendorChanges() > 0) onBack();
+    });
+    return () => {
+      window.removeEventListener('online', onBack);
+      unsub();
+    };
   }, [loadVendors]);
+
+  /** After a local change: show it now, and send it to the server if we can. */
+  const afterChange = useCallback(() => {
+    showLocal();
+    if (navigator.onLine) void loadVendors();
+    else setOffline(true);
+  }, [showLocal, loadVendors]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -135,26 +163,14 @@ export function VendorsView({ settings, onNotify }: VendorsViewProps) {
     setVendorFormOpen(true);
   }
 
-  async function saveVendor(e: React.FormEvent) {
+  function saveVendor(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
     try {
-      if (editingVendor) {
-        const res = await apiRequest<{ vendor: Vendor }>(`/api/vendors/${editingVendor.id}`, {
-          method: 'PUT',
-          body: vendorForm,
-        });
-        if (openVendor?.id === editingVendor.id) setOpenVendor(res.vendor);
-        onNotify(`Vendor ${res.vendor.name} update ho gaya.`, 'success');
-      } else {
-        const res = await apiRequest<{ vendor: Vendor }>('/api/vendors', {
-          method: 'POST',
-          body: vendorForm,
-        });
-        onNotify(`Vendor ${res.vendor.name} register ho gaya.`, 'success');
-      }
+      const v = saveVendorLocal(vendorForm, editingVendor?.id);
+      onNotify(editingVendor ? `Vendor ${v.name} update ho gaya.` : `Vendor ${v.name} register ho gaya.`, 'success');
       setVendorFormOpen(false);
-      await loadVendors();
+      afterChange();
     } catch (err) {
       onNotify(errMsg(err, 'Vendor save nahi ho saka.'), 'error');
     } finally {
@@ -162,20 +178,22 @@ export function VendorsView({ settings, onNotify }: VendorsViewProps) {
     }
   }
 
-  async function deleteVendor(v: Vendor) {
+  function deleteVendor(v: Vendor) {
     const ok = window.confirm(
       `"${v.name}" aur iska sara purchase record (${v.entryCount} entries) delete kar dein?`
     );
     if (!ok) return;
-    try {
-      await apiRequest(`/api/vendors/${v.id}`, { method: 'DELETE' });
-      onNotify(`Vendor ${v.name} delete ho gaya.`, 'success');
-      setOpenVendor(null);
-      await loadVendors();
-    } catch (err) {
-      onNotify(errMsg(err, 'Delete nahi ho saka.'), 'error');
-    }
+    deleteVendorLocal(v.id);
+    onNotify(`Vendor ${v.name} delete ho gaya.`, 'success');
+    setOpenId(null);
+    afterChange();
   }
+
+  const [entryType, setEntryType] = useState<VendorEntryType | null>(null);
+  const [entryDate, setEntryDate] = useState(todayStr());
+  const [entryAmount, setEntryAmount] = useState('');
+  const [entryDesc, setEntryDesc] = useState('');
+  const [entryRef, setEntryRef] = useState('');
 
   function startEntry(type: VendorEntryType) {
     setEntryType(type);
@@ -185,29 +203,24 @@ export function VendorsView({ settings, onNotify }: VendorsViewProps) {
     setEntryRef('');
   }
 
-  async function saveEntry(e: React.FormEvent) {
+  function saveEntry(e: React.FormEvent) {
     e.preventDefault();
     if (!openVendor || !entryType) return;
     setSaving(true);
     try {
-      await apiRequest(`/api/vendors/${openVendor.id}/entries`, {
-        method: 'POST',
-        body: {
-          type: entryType,
-          date: entryDate,
-          amount: Number(entryAmount),
-          description: entryDesc,
-          refNo: entryRef,
-        },
-      });
+      const entry = addEntryLocal(
+        openVendor.id,
+        { type: entryType, date: entryDate, amount: Number(entryAmount), description: entryDesc, refNo: entryRef },
+        currentUserName
+      );
       onNotify(
-        entryType === 'purchase'
-          ? `${money(Number(entryAmount))} ka maal ${openVendor.name} se save ho gaya.`
-          : `${money(Number(entryAmount))} payment ${openVendor.name} ko save ho gayi.`,
+        entry.type === 'purchase'
+          ? `${money(entry.amount)} ki purchase ${openVendor.name} se save ho gayi.`
+          : `${money(entry.amount)} payment ${openVendor.name} ko save ho gayi.`,
         'success'
       );
       setEntryType(null);
-      await Promise.all([loadEntries(openVendor.id), loadVendors()]);
+      afterChange();
     } catch (err) {
       onNotify(errMsg(err, 'Entry save nahi ho saki.'), 'error');
     } finally {
@@ -215,19 +228,23 @@ export function VendorsView({ settings, onNotify }: VendorsViewProps) {
     }
   }
 
-  async function deleteEntry(entry: VendorEntry) {
-    if (!openVendor) return;
+  function deleteEntry(entry: VendorEntry) {
     const ok = window.confirm(
       `${entry.type === 'purchase' ? 'Purchase' : 'Payment'} ${money(entry.amount)} (${fmtDate(entry.date)}) delete kar dein?`
     );
     if (!ok) return;
-    try {
-      await apiRequest(`/api/vendor-entries/${entry.id}`, { method: 'DELETE' });
-      await Promise.all([loadEntries(openVendor.id), loadVendors()]);
-    } catch (err) {
-      onNotify(errMsg(err, 'Delete nahi ho saka.'), 'error');
-    }
+    deleteEntryLocal(entry.id);
+    afterChange();
   }
+
+  const offlineBanner = (offline || pending > 0) && (
+    <div className="rounded-xl border border-[#F5D9A8] bg-[#FFF8EB] px-4 py-2.5 text-xs text-[#8A5A12] mb-4">
+      {offline ? 'Offline: phone mein save shuda record dikh raha hai. ' : ''}
+      {pending > 0
+        ? `${pending} tabdeeli abhi server par nahi gayi, internet aate hi khud chali jayegi.`
+        : 'Nayi entries yahan save hongi aur internet aate hi server par chali jayengi.'}
+    </div>
+  );
 
   // ------------------------------------------------------------------
   // Vendor detail (purchase record)
@@ -239,7 +256,7 @@ export function VendorsView({ settings, onNotify }: VendorsViewProps) {
           <div className="flex items-start gap-3">
             <button
               type="button"
-              onClick={() => setOpenVendor(null)}
+              onClick={() => setOpenId(null)}
               className="w-10 h-10 shrink-0 rounded-lg border border-[#E9DFD9] flex items-center justify-center text-[#6E5A56] hover:text-[#2B1D1B] cursor-pointer"
               aria-label="Back to vendors"
             >
@@ -264,7 +281,7 @@ export function VendorsView({ settings, onNotify }: VendorsViewProps) {
             </button>
             <button
               type="button"
-              onClick={() => void deleteVendor(openVendor)}
+              onClick={() => deleteVendor(openVendor)}
               className="h-9 px-3 rounded-lg border border-[#FECACA] text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" /> Delete
@@ -303,14 +320,14 @@ export function VendorsView({ settings, onNotify }: VendorsViewProps) {
             onClick={() => startEntry('purchase')}
             className="h-11 rounded-lg bg-[#6B1E33] hover:bg-[#541627] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <ShoppingCart className="w-4 h-4" /> Add Purchase (Maal aya)
+            <ShoppingCart className="w-4 h-4" /> Add Purchase
           </button>
           <button
             type="button"
             onClick={() => startEntry('payment')}
             className="h-11 rounded-lg border border-[#2E7D5B] text-[#2E7D5B] hover:bg-[#2E7D5B]/5 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <Banknote className="w-4 h-4" /> Add Payment (Paise diye)
+            <Banknote className="w-4 h-4" /> Add Payment
           </button>
         </div>
       </section>
@@ -323,7 +340,7 @@ export function VendorsView({ settings, onNotify }: VendorsViewProps) {
           <div className="p-10 text-center text-sm text-[#6E5A56]">Loading...</div>
         ) : entries.length === 0 ? (
           <div className="p-10 text-center text-sm text-[#6E5A56]">
-            Abhi koi entry nahi. "Add Purchase" se pehla maal record karein.
+            Abhi koi entry nahi. "Add Purchase" se pehli purchase record karein.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -367,7 +384,7 @@ export function VendorsView({ settings, onNotify }: VendorsViewProps) {
                     <td className="py-3 px-4 text-right">
                       <button
                         type="button"
-                        onClick={() => void deleteEntry(en)}
+                        onClick={() => deleteEntry(en)}
                         className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
                         aria-label="Delete entry"
                       >
@@ -467,11 +484,7 @@ export function VendorsView({ settings, onNotify }: VendorsViewProps) {
                 {filtered.map((v) => (
                   <tr
                     key={v.id}
-                    onClick={() => {
-                      setOpenVendor(v);
-                      setEntries([]);
-                      void loadEntries(v.id);
-                    }}
+                    onClick={() => setOpenId(v.id)}
                     className="hover:bg-[#FAF7F4]/60 transition-colors cursor-pointer"
                   >
                     <td className="py-3 px-4">
@@ -506,6 +519,7 @@ export function VendorsView({ settings, onNotify }: VendorsViewProps) {
 
   return (
     <>
+      {offlineBanner}
       {openVendor ? detail : list}
 
       {/* Register / Edit Vendor */}
@@ -624,7 +638,7 @@ export function VendorsView({ settings, onNotify }: VendorsViewProps) {
               </div>
               <label className="block">
                 <span className="text-xs font-medium text-[#6E5A56]">
-                  {entryType === 'purchase' ? 'Kya maal aya (details)' : 'Payment details'}
+                  {entryType === 'purchase' ? 'Purchase details' : 'Payment details'}
                 </span>
                 <input
                   type="text"

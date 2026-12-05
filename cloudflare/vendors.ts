@@ -147,6 +147,11 @@ export async function handleVendors(
   // List all vendors with their totals
   if (path === '/api/vendors' && method === 'GET') {
     const rows = await db.prepare(`${VENDOR_SELECT} GROUP BY v.id ORDER BY v.name COLLATE NOCASE`).all();
+    // ?entries=1 also sends every entry, so the app can keep a full offline copy.
+    if (url.searchParams.get('entries') === '1') {
+      const all = await db.prepare('SELECT * FROM vendor_entries ORDER BY entry_date DESC, id DESC').all();
+      return respond({ vendors: rows.results.map(mapVendor), entries: all.results.map(mapEntry) });
+    }
     return respond({ vendors: rows.results.map(mapVendor) });
   }
 
