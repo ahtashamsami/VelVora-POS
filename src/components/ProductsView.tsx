@@ -21,7 +21,21 @@ interface ProductsViewProps {
   currentUsername: string;
 }
 
-const DEFAULT_CATEGORIES = ['Bras', 'Briefs', 'Lingerie Sets', 'Shapewear', 'Sleepwear', 'Accessories'];
+const DEFAULT_CATEGORIES = ['Bra', 'Underwear', 'Pantie', 'Lingerie', 'Sleepwear', 'Shapewear'];
+// Categories added with "+ Add category" are kept on this device; once a product
+// uses one, it shows on every device because the list also reads product categories.
+const CUSTOM_CATEGORIES_KEY = 'velvora_pos_custom_categories_v1';
+const ADD_CATEGORY_VALUE = '__add_category__';
+
+function readCustomCategories(): string[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_CATEGORIES_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter((c) => typeof c === 'string' && c.trim()) : [];
+  } catch {
+    return [];
+  }
+}
 const PAGE_SIZE = 10;
 
 interface ProductFormState {
@@ -66,7 +80,7 @@ function newSizeRow(base: string, size = '', stock = ''): SizeRow {
 const EMPTY_FORM: ProductFormState = {
   name: '',
   sku: '',
-  category: 'Bras',
+  category: 'Bra',
   size: '34C',
   color: 'Burgundy',
   retailPrice: '',
@@ -107,11 +121,35 @@ export function ProductsView({
   /** Sizes that already exist for the product we're adding more sizes to. */
   const [existingSizes, setExistingSizes] = useState<string[]>([]);
 
-  const categories = useMemo(() => {
-    const s = new Set<string>(['All', ...DEFAULT_CATEGORIES]);
-    for (const p of products) s.add(p.category);
-    return Array.from(s);
-  }, [products]);
+  const [customCategories, setCustomCategories] = useState<string[]>(() => readCustomCategories());
+  const [newCategoryOpen, setNewCategoryOpen] = useState(false);
+  const [newCategory, setNewCategory] = useState('');
+
+  const formCategories = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const c of [...DEFAULT_CATEGORIES, ...customCategories, ...products.map((p) => p.category)]) {
+      const t = (c || '').trim();
+      if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t);
+    }
+    return Array.from(seen.values());
+  }, [customCategories, products]);
+
+  const categories = useMemo(() => ['All', ...formCategories], [formCategories]);
+
+  function addCategory(): string | null {
+    const name = newCategory.trim().replace(/\s+/g, ' ').slice(0, 60);
+    if (!name) return null;
+    const existing = formCategories.find((c) => c.toLowerCase() === name.toLowerCase());
+    if (existing) return existing;
+    const next = [...customCategories, name];
+    setCustomCategories(next);
+    try {
+      window.localStorage.setItem(CUSTOM_CATEGORIES_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+    return name;
+  }
 
   const lowStockCount = useMemo(
     () => products.filter((p) => p.stock <= p.lowStockThreshold).length,
@@ -777,16 +815,72 @@ export function ProductsView({
                 <label className="block">
                   <span className="text-xs font-medium text-[#6E5A56]">Category</span>
                   <select
-                    value={form.category}
-                    onChange={(e) => setForm({ ...form, category: e.target.value })}
+                    value={formCategories.includes(form.category) ? form.category : ''}
+                    onChange={(e) => {
+                      if (e.target.value === ADD_CATEGORY_VALUE) {
+                        setNewCategory('');
+                        setNewCategoryOpen(true);
+                        return;
+                      }
+                      setForm({ ...form, category: e.target.value });
+                    }}
                     className="mt-1 w-full h-11 px-3 rounded-lg border border-[#E9DFD9] bg-white text-sm focus:outline-none focus:border-[#6B1E33]"
                   >
-                    {DEFAULT_CATEGORIES.map((c) => (
+                    {!formCategories.includes(form.category) && (
+                      <option value="" disabled>
+                        {form.category || 'Choose category'}
+                      </option>
+                    )}
+                    {formCategories.map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>
                     ))}
+                    <option value={ADD_CATEGORY_VALUE}>+ Add category…</option>
                   </select>
+                  {newCategoryOpen && (
+                    <div className="mt-2 flex gap-2">
+                      <input
+                        type="text"
+                        autoFocus
+                        value={newCategory}
+                        onChange={(e) => setNewCategory(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const added = addCategory();
+                            if (added) {
+                              setForm({ ...form, category: added });
+                              setNewCategoryOpen(false);
+                            }
+                          }
+                        }}
+                        placeholder="New category name"
+                        className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-[#E9DFD9] text-sm focus:outline-none focus:border-[#6B1E33]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const added = addCategory();
+                          if (added) {
+                            setForm({ ...form, category: added });
+                            setNewCategoryOpen(false);
+                          }
+                        }}
+                        className="h-10 px-3 rounded-lg bg-[#6B1E33] hover:bg-[#541627] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Add
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNewCategoryOpen(false)}
+                        className="h-10 w-10 rounded-lg border border-[#E9DFD9] flex items-center justify-center text-[#6E5A56] cursor-pointer"
+                        aria-label="Cancel new category"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
                 </label>
 
                 {!(multiSize && !editingProduct) && (

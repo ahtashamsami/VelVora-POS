@@ -118,7 +118,7 @@ export function ThermalReceipt({ payload, paperWidth, printRoot = false }: Therm
               <div className="font-sans font-medium text-[#2B1D1B] print:text-black leading-snug">{item.name}</div>
               <div className="text-[9.5px] text-[#6E5A56] print:text-black mt-0.5">
                 {item.size} · {item.color}
-                {!payload.isReturnSlip ? ` · ${item.priceTier === 'wholesale' ? 'WS' : 'RT'}` : ''}
+                {!payload.isReturnSlip && item.priceTier === 'wholesale' ? ' · WS' : ''}
               </div>
               <div className="flex justify-between mt-0.5 text-[10.5px]">
                 <span>

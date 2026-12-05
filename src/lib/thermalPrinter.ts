@@ -602,7 +602,7 @@ export async function buildEscPosReceiptWithLogo(
     const metaParts = [item.size, item.color].filter(Boolean);
     const metaStr =
       metaParts.join(' / ') +
-      (!payload.isReturnSlip ? ` (${item.priceTier === 'wholesale' ? 'WS' : 'RT'})` : '');
+      (!payload.isReturnSlip && item.priceTier === 'wholesale' ? ' (WS)' : '');
     if (metaStr.trim()) {
       for (const mLine of wrapPrinterText(metaStr, cols - 2)) {
         pushLine('  ' + mLine);

@@ -141,13 +141,13 @@ async function createSalesReportPdfDoc(
     alternateRowStyles: {
       fillColor: [250, 247, 244],
     },
-    head: [['Metric', 'Amount / Count', 'Payment & Tier Split', 'Amount']],
+    head: [['Metric', 'Amount / Count', 'Payment Split', 'Amount']],
     body: [
       ['Total Completed Bills', String(report.summary.billsCount), 'Cash Sale', formatMoney(currency, report.summary.cashSale)],
       ['Total Units Sold', String(report.summary.totalItemsSold), 'Bank Sale', formatMoney(currency, report.summary.bankSale)],
       ['Gross Sale (Sub Total)', formatMoney(currency, report.summary.grossSale), 'Credit Sale (Receivable)', formatMoney(currency, report.summary.creditSale)],
-      ['Total Discounts', formatMoney(currency, report.summary.totalDiscount), 'Retail Tier Sales', formatMoney(currency, report.summary.retailSale)],
-      ['Returns / Refunds (' + report.summary.returnsCount + ')', '-' + formatMoney(currency, report.summary.totalReturns), 'Wholesale Tier Sales', formatMoney(currency, report.summary.wholesaleSale)],
+      ['Total Discounts', formatMoney(currency, report.summary.totalDiscount), '', ''],
+      ['Returns / Refunds (' + report.summary.returnsCount + ')', '-' + formatMoney(currency, report.summary.totalReturns), '', ''],
       ['NET SALE (AFTER RETURNS)', formatMoney(currency, report.summary.netSaleAfterReturns), 'Billed Total (Pre-Return)', formatMoney(currency, report.summary.totalSale)],
     ],
     didParseCell: (hookData) => {
@@ -172,7 +172,7 @@ async function createSalesReportPdfDoc(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10.5);
     doc.setTextColor(43, 29, 27);
-    doc.text('Profit & Loss Statement (Cost-Based: Retail vs. Wholesale)', margin, currentY);
+    doc.text('Profit & Loss Statement (Cost-Based)', margin, currentY);
 
     autoTable(doc, {
       startY: currentY + 3,
@@ -194,26 +194,10 @@ async function createSalesReportPdfDoc(
       alternateRowStyles: {
         fillColor: [250, 247, 244],
       },
-      head: [['Sale Tier', 'Net Units', 'Net Sale', 'Cost Value', 'Profit / Loss', 'Margin %']],
+      head: [['', 'Net Units', 'Net Sale', 'Cost Value', 'Profit / Loss', 'Margin %']],
       body: [
         [
-          'Retail Sale',
-          String(report.profitLoss.retail.unitsSold),
-          formatMoney(currency, report.profitLoss.retail.netRevenue),
-          formatMoney(currency, report.profitLoss.retail.costValue),
-          formatSignedMoney(report.profitLoss.retail.profitOrLoss),
-          `${report.profitLoss.retail.marginPercent.toFixed(1)}%`,
-        ],
-        [
-          'Wholesale Sale',
-          String(report.profitLoss.wholesale.unitsSold),
-          formatMoney(currency, report.profitLoss.wholesale.netRevenue),
-          formatMoney(currency, report.profitLoss.wholesale.costValue),
-          formatSignedMoney(report.profitLoss.wholesale.profitOrLoss),
-          `${report.profitLoss.wholesale.marginPercent.toFixed(1)}%`,
-        ],
-        [
-          'COMBINED TOTAL',
+          'TOTAL SALE',
           String(report.profitLoss.total.unitsSold),
           formatMoney(currency, report.profitLoss.total.netRevenue),
           formatMoney(currency, report.profitLoss.total.costValue),
@@ -230,17 +214,12 @@ async function createSalesReportPdfDoc(
       },
       didParseCell: (hookData) => {
         if (hookData.section === 'body') {
-          if (hookData.row.index === 2) {
+          if (hookData.row.index === 0) {
             hookData.cell.styles.fontStyle = 'bold';
             hookData.cell.styles.fillColor = [248, 239, 241];
           }
           if (hookData.column.index === 4) {
-            const bucket =
-              hookData.row.index === 0
-                ? report.profitLoss.retail
-                : hookData.row.index === 1
-                  ? report.profitLoss.wholesale
-                  : report.profitLoss.total;
+            const bucket = report.profitLoss.total;
             if (bucket.profitOrLoss < 0) {
               hookData.cell.styles.textColor = [185, 28, 28];
             } else if (bucket.profitOrLoss > 0) {

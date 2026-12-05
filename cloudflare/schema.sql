@@ -232,3 +232,27 @@ INSERT OR IGNORE INTO settings (
   NULL,
   0
 );
+
+-- Vendors (suppliers) and their purchase / payment ledger. Owner only.
+-- The worker also creates these on first use (ensureVendorSchema).
+CREATE TABLE IF NOT EXISTS vendors (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS vendor_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  vendor_id INTEGER NOT NULL,
+  entry_type TEXT NOT NULL CHECK (entry_type IN ('purchase', 'payment')),
+  entry_date TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount >= 0),
+  description TEXT NOT NULL DEFAULT '',
+  ref_no TEXT NOT NULL DEFAULT '',
+  created_by_name TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_vendor_entries_vendor ON vendor_entries(vendor_id);

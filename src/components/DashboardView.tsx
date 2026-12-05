@@ -300,7 +300,7 @@ export function DashboardView({
         ))}
       </section>
 
-      {/* Cost-Based Profit & Loss — 2 Columns: Retail Sale & Wholesale Sale */}
+      {/* Cost-Based Profit & Loss (wholesale tier removed 2026-12; one combined card) */}
       <section className="bg-white border border-[#E9DFD9] rounded-xl p-5">
         <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-3 pb-4 border-b border-[#E9DFD9]">
           <div>
@@ -344,20 +344,14 @@ export function DashboardView({
           )}
         </div>
 
-        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="mt-4 grid grid-cols-1 gap-4">
           {(
             [
               {
-                key: 'retail',
-                title: 'Retail Sale Profit & Loss',
-                subtitle: 'Walk-in & boutique counter retail tier',
-                data: report?.profitLoss.retail,
-              },
-              {
-                key: 'wholesale',
-                title: 'Wholesale Sale Profit & Loss',
-                subtitle: 'Bulk & boutique wholesale tier',
-                data: report?.profitLoss.wholesale,
+                key: 'total',
+                title: 'Sale Profit & Loss',
+                subtitle: 'All counter sales',
+                data: report?.profitLoss.total,
               },
             ] as const
           ).map((col) => {

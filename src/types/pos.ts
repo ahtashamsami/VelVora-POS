@@ -517,7 +517,9 @@ export type AuditLogAction =
   | 'staff_deleted'
   | 'salary_released'
   | 'settings_updated'
-  | 'online_order_cancelled';
+  | 'online_order_cancelled'
+  | 'vendor_deleted'
+  | 'vendor_entry_deleted';
 
 export interface AuditLogEntry {
   id: number;
@@ -534,3 +536,31 @@ export interface AuditLogEntry {
 }
 
 export const VELVORA_LOGO_PATH = '/assets/aistudio/velvora-mark_82803823.svg';
+
+export type VendorEntryType = 'purchase' | 'payment';
+
+export interface Vendor {
+  id: number;
+  name: string;
+  phone: string;
+  address: string;
+  notes: string;
+  createdAt: string;
+  totalPurchase: number;
+  totalPaid: number;
+  balance: number;
+  entryCount: number;
+  lastEntryDate: string | null;
+}
+
+export interface VendorEntry {
+  id: number;
+  vendorId: number;
+  type: VendorEntryType;
+  date: string;
+  amount: number;
+  description: string;
+  refNo: string;
+  createdByName: string;
+  createdAt: string;
+}

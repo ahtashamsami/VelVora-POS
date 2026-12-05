@@ -41,6 +41,7 @@ const ACTION_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'staff', label: 'Staff & Payroll Changes' },
   { value: 'salary_released', label: 'Salary Releases' },
   { value: 'settings_updated', label: 'Store & Bridge Settings' },
+  { value: 'vendor', label: 'Vendor Deletions' },
 ];
 
 function getActionMeta(action: string): { label: string; toneClass: string } {
@@ -69,6 +70,10 @@ function getActionMeta(action: string): { label: string; toneClass: string } {
       return { label: 'Salary Released', toneClass: 'text-[#2E7D5B]' };
     case 'settings_updated':
       return { label: 'Settings Updated', toneClass: 'text-[#6E5A56]' };
+    case 'vendor_deleted':
+      return { label: 'Vendor Deleted', toneClass: 'text-[#B91C1C]' };
+    case 'vendor_entry_deleted':
+      return { label: 'Vendor Entry Deleted', toneClass: 'text-[#B91C1C]' };
     default:
       return { label: action.replace(/_/g, ' '), toneClass: 'text-[#2B1D1B]' };
   }
