@@ -844,7 +844,7 @@ export function ProductsView({
                       )}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {(form.category === 'Bras' || form.category === 'Lingerie Sets' ? BRA_SIZES : LETTER_SIZES)
+                      {(/bra|lingerie/i.test(form.category) ? BRA_SIZES : LETTER_SIZES)
                         .filter((sz) => !existingSizes.some((x) => x.trim().toUpperCase() === sz))
                         .map((sz) => {
                           const on = sizeRows.some((r) => r.size.trim().toUpperCase() === sz);
