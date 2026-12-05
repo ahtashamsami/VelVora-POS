@@ -1,0 +1,54 @@
+name: Scanner APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'main'
+      - 'claude/**'
+      - 'apk/**'
+    paths:
+      - 'scanner-android/**'
+      - '.github/workflows/scanner-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build APK
+        working-directory: scanner-android
+        run: |
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Velvora-Scanner.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Velvora-Scanner-apk
+          path: Velvora-Scanner.apk
+
+      - name: Publish APK as a download link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="scanner-apk-${{ github.run_number }}"
+          gh release create "$TAG" Velvora-Scanner.apk \
+            --target "${{ github.sha }}" \
+            --prerelease \
+            --title "Velvora Scanner APK (build ${{ github.run_number }})" \
+            --notes "Android app for the Velvora product scanner. Opens https://scan.velvoraintimates.com with camera access."

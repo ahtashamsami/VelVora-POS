@@ -1182,3 +1182,15 @@ button.size-help {
   background: var(--wine);
   color: var(--white);
 }
+
+/* Product scanner (scan.velvoraintimates.com) shown in a sheet */
+.scan-title { margin: 0 0 4px; }
+.scan-sub { margin: 0 0 12px; color: var(--wine); opacity: 0.8; }
+.scan-frame {
+  display: block;
+  width: 100%;
+  height: min(78vh, 900px);
+  border: 0;
+  border-radius: var(--r-lg);
+  background: var(--white);
+}

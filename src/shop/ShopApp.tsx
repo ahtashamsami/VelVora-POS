@@ -221,6 +221,7 @@ export function ShopApp() {
   const [trackOpen, setTrackOpen] = useState(false);
   const [fit, setFit] = useState<FitProfile>(loadFit);
   const [fitOpen, setFitOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
   const [view, setView] = useState<View>('shop');
   const [placed, setPlaced] = useState<PlacedOrder | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -332,6 +333,9 @@ export function ShopApp() {
         <nav className="top-actions" aria-label="Shop">
           <button type="button" className="fit-btn" onClick={() => setFitOpen(true)}>
             {fitSummary(fit) ? 'My fit' : 'Find my fit'}
+          </button>
+          <button type="button" className="fit-btn" onClick={() => setScanOpen(true)}>
+            Scan a bra
           </button>
           <button type="button" className="link-btn hide-sm" onClick={() => setTrackOpen(true)}>
             Track order
@@ -553,6 +557,18 @@ export function ShopApp() {
             setFitOpen(false);
             setToast('Your fit is saved');
           }}
+        />
+      </Sheet>
+
+      <Sheet open={scanOpen} onClose={() => setScanOpen(false)} label="Scan a bra">
+        <h2 className="scan-title">Scan a bra</h2>
+        <p className="scan-sub">Point your camera at any bra or panty and we'll tell you what type it is.</p>
+        <iframe
+          className="scan-frame"
+          src="https://scan.velvoraintimates.com/?embed=1"
+          title="VelVora product scanner"
+          allow="camera"
+          loading="lazy"
         />
       </Sheet>
 

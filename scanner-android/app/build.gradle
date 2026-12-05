@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.velvora.scanner'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.velvora.scanner'
+        minSdk 24
+        targetSdk 34
+        versionCode (System.getenv('BUILD_NUMBER') ?: '1').toInteger()
+        versionName "1.0." + (System.getenv('BUILD_NUMBER') ?: '1')
+    }
+
+    signingConfigs {
+        velvora {
+            // Same fixed key as the POS app, so updates install over older versions
+            storeFile file("../../android-signing/debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+
+    buildTypes {
+        debug { signingConfig signingConfigs.velvora }
+        release {
+            signingConfig signingConfigs.velvora
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
