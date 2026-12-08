@@ -54,6 +54,7 @@ interface ProductFormState {
 /** One size line when adding the same product in several sizes. */
 interface SizeRow {
   key: number;
+  color: string;
   size: string;
   stock: string;
   sku: string;
@@ -66,15 +67,22 @@ const LETTER_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
 
 let sizeRowKey = 1;
 
-function codeForSize(base: string, size: string): string {
-  const b = base.trim().toUpperCase();
-  const sz = size.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '');
-  if (!b) return sz;
-  return sz ? `${b}-${sz}` : b;
+function codePart(text: string, max = 12): string {
+  return text.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, max);
 }
 
-function newSizeRow(base: string, size = '', stock = ''): SizeRow {
-  return { key: sizeRowKey++, size, stock, sku: codeForSize(base, size), skuTouched: false };
+/** MAIN-34B for one colour; MAIN-BLACK-34B when the product comes in several colours. */
+function codeForSize(base: string, size: string, color = ''): string {
+  const parts = [base.trim().toUpperCase(), codePart(color, 8), codePart(size)].filter(Boolean);
+  return parts.join('-');
+}
+
+function variantKey(color: string, size: string): string {
+  return `${color.trim().toLowerCase()}|${size.trim().toUpperCase()}`;
+}
+
+function sameText(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
 const EMPTY_FORM: ProductFormState = {
@@ -119,7 +127,32 @@ export function ProductsView({
   const [multiSize, setMultiSize] = useState(false);
   const [sizeRows, setSizeRows] = useState<SizeRow[]>([]);
   /** Sizes that already exist for the product we're adding more sizes to. */
-  const [existingSizes, setExistingSizes] = useState<string[]>([]);
+  const [existingSizes, setExistingSizes] = useState<{ color: string; size: string }[]>([]);
+  /** Colours chosen in "Many sizes / colours" mode. */
+  const [colours, setColours] = useState<string[]>([]);
+  const [colourDraft, setColourDraft] = useState('');
+  const manyColours = colours.length > 1;
+
+  function newSizeRow(base: string, color: string, size = '', stock = '', multiColour = manyColours): SizeRow {
+    return {
+      key: sizeRowKey++,
+      color,
+      size,
+      stock,
+      sku: codeForSize(base, size, multiColour ? color : ''),
+      skuTouched: false,
+    };
+  }
+
+  /** Re-fill auto codes (rows where the user did not type or scan a code). */
+  function recode(rows: SizeRow[], base: string, multiColour: boolean): SizeRow[] {
+    return rows.map((r) => (r.skuTouched ? r : { ...r, sku: codeForSize(base, r.size, multiColour ? r.color : '') }));
+  }
+
+  function isExisting(color: string, size: string): boolean {
+    const k = variantKey(color, size);
+    return existingSizes.some((x) => variantKey(x.color, x.size) === k);
+  }
 
   const [customCategories, setCustomCategories] = useState<string[]>(() => readCustomCategories());
   const [newCategoryOpen, setNewCategoryOpen] = useState(false);
@@ -193,19 +226,20 @@ export function ProductsView({
     setMultiSize(false);
     setSizeRows([]);
     setExistingSizes([]);
+    setColours([]);
+    setColourDraft('');
     setModalOpen(true);
   }
 
-  /** Add more sizes of an existing product (same name, colour and prices). */
+  /** Add more sizes or colours of an existing product (same name and prices). */
   function openAddSizesModal(product: Product) {
-    const siblings = products.filter(
-      (p) =>
-        p.name.trim().toLowerCase() === product.name.trim().toLowerCase() &&
-        p.color.trim().toLowerCase() === product.color.trim().toLowerCase()
-    );
-    const sizeTail = `-${product.size.toUpperCase().replace(/[^A-Z0-9]+/g, '')}`;
-    const sku = product.sku.toUpperCase();
-    const base = sku.endsWith(sizeTail) && sku.length > sizeTail.length ? sku.slice(0, -sizeTail.length) : sku;
+    const siblings = products.filter((p) => sameText(p.name, product.name));
+    const sizeTail = `-${codePart(product.size, 99)}`;
+    const colourTail = `-${codePart(product.color, 8)}`;
+    let base = product.sku.toUpperCase();
+    if (base.endsWith(sizeTail) && base.length > sizeTail.length) base = base.slice(0, -sizeTail.length);
+    if (colourTail.length > 1 && base.endsWith(colourTail) && base.length > colourTail.length)
+      base = base.slice(0, -colourTail.length);
     setEditingProduct(null);
     setForm({
       name: product.name,
@@ -220,14 +254,52 @@ export function ProductsView({
       lowStockThreshold: String(product.lowStockThreshold),
     });
     setMultiSize(true);
-    setSizeRows([newSizeRow(base)]);
-    setExistingSizes(siblings.map((p) => p.size));
+    setColours([product.color]);
+    setColourDraft('');
+    setSizeRows([newSizeRow(base, product.color, '', '', false)]);
+    setExistingSizes(siblings.map((p) => ({ color: p.color, size: p.size })));
     setModalOpen(true);
   }
 
   function updateBaseCode(code: string) {
     setForm((f) => ({ ...f, sku: code }));
-    setSizeRows((rows) => rows.map((r) => (r.skuTouched ? r : { ...r, sku: codeForSize(code, r.size) })));
+    setSizeRows((rows) => recode(rows, code, manyColours));
+  }
+
+  /** Sizes picked so far (any colour), in the order they were added. */
+  function pickedSizes(rows: SizeRow[]): string[] {
+    const out: string[] = [];
+    for (const r of rows) {
+      const sz = r.size.trim().toUpperCase();
+      if (sz && !out.includes(sz)) out.push(sz);
+    }
+    return out;
+  }
+
+  function addColour() {
+    const name = colourDraft.trim().replace(/\s+/g, ' ').slice(0, 40);
+    if (!name) return;
+    if (colours.some((c) => sameText(c, name))) {
+      onNotify(`${name} is already added.`, 'error');
+      return;
+    }
+    const next = [...colours, name];
+    setColours(next);
+    setColourDraft('');
+    setSizeRows((rows) => {
+      const sizes = pickedSizes(rows);
+      const added = sizes
+        .filter((sz) => !isExisting(name, sz))
+        .map((sz) => newSizeRow(form.sku, name, sz, '', next.length > 1));
+      const fresh = sizes.length === 0 ? [newSizeRow(form.sku, name, '', '', next.length > 1)] : added;
+      return recode([...rows, ...fresh], form.sku, next.length > 1);
+    });
+  }
+
+  function removeColour(name: string) {
+    const next = colours.filter((c) => c !== name);
+    setColours(next);
+    setSizeRows((rows) => recode(rows.filter((r) => r.color !== name), form.sku, next.length > 1));
   }
 
   function updateSizeRow(key: number, patch: Partial<SizeRow>) {
@@ -235,32 +307,47 @@ export function ProductsView({
       rows.map((r) => {
         if (r.key !== key) return r;
         const next = { ...r, ...patch };
-        if (patch.size !== undefined && !next.skuTouched) next.sku = codeForSize(form.sku, next.size);
+        if (patch.size !== undefined && !next.skuTouched)
+          next.sku = codeForSize(form.sku, next.size, manyColours ? next.color : '');
         return next;
       })
     );
   }
 
+  /** Tapping a size chip adds that size in every chosen colour (or removes it from all). */
   function toggleQuickSize(size: string) {
+    if (colours.length === 0) {
+      onNotify('Add a colour first.', 'error');
+      return;
+    }
     setSizeRows((rows) => {
-      const has = rows.find((r) => r.size.trim().toUpperCase() === size.toUpperCase());
-      if (has) return rows.filter((r) => r.key !== has.key);
-      // Fill an empty row first, otherwise add a new one.
-      const empty = rows.find((r) => !r.size.trim());
-      if (empty) {
-        return rows.map((r) =>
-          r.key === empty.key ? { ...r, size, sku: r.skuTouched ? r.sku : codeForSize(form.sku, size) } : r
-        );
+      const sz = size.toUpperCase();
+      if (rows.some((r) => r.size.trim().toUpperCase() === sz)) {
+        return rows.filter((r) => r.size.trim().toUpperCase() !== sz);
       }
-      return [...rows, newSizeRow(form.sku, size)];
+      let next = rows;
+      for (const c of colours) {
+        if (isExisting(c, size)) continue;
+        // Fill an empty row of this colour first, otherwise add a new one.
+        const empty = next.find((r) => r.color === c && !r.size.trim());
+        if (empty) {
+          next = next.map((r) => (r.key === empty.key ? { ...r, size } : r));
+        } else {
+          next = [...next, newSizeRow(form.sku, c, size)];
+        }
+      }
+      return recode(next, form.sku, manyColours);
     });
   }
 
   function switchToMultiSize(on: boolean) {
     setMultiSize(on);
-    if (on && sizeRows.length === 0) {
+    if (on && colours.length === 0) {
+      const first = form.color.trim();
+      const list = first ? [first] : [];
+      setColours(list);
       // Start with one empty line; tapping a size chip fills it.
-      setSizeRows([newSizeRow(form.sku)]);
+      if (sizeRows.length === 0 && first) setSizeRows([newSizeRow(form.sku, first, '', '', false)]);
     }
   }
 
@@ -283,8 +370,12 @@ export function ProductsView({
 
   async function handleSaveMultiSize() {
     const rows = sizeRows
-      .map((r) => ({ ...r, size: r.size.trim(), sku: r.sku.trim().toUpperCase() }))
+      .map((r) => ({ ...r, size: r.size.trim(), color: r.color.trim(), sku: r.sku.trim().toUpperCase() }))
       .filter((r) => r.size || r.skuTouched || (r.stock && r.stock !== '0'));
+    if (colours.length === 0) {
+      onNotify('Add at least one colour.', 'error');
+      return;
+    }
     if (rows.length === 0) {
       onNotify('Add at least one size.', 'error');
       return;
@@ -300,17 +391,18 @@ export function ProductsView({
         onNotify(`Size ${r.size} needs a code / barcode.`, 'error');
         return;
       }
-      const sz = r.size.toUpperCase();
+      const sz = variantKey(r.color, r.size);
+      const label = manyColours ? `${r.color} ${r.size}` : `Size ${r.size}`;
       if (seenSizes.has(sz)) {
-        onNotify(`Size ${r.size} is added twice.`, 'error');
+        onNotify(`${label} is added twice.`, 'error');
         return;
       }
-      if (existingSizes.some((x) => x.trim().toUpperCase() === sz)) {
-        onNotify(`Size ${r.size} already exists for this product. Use + / − on its row to change stock.`, 'error');
+      if (isExisting(r.color, r.size)) {
+        onNotify(`${label} already exists for this product. Use + / − on its row to change stock.`, 'error');
         return;
       }
       if (seenCodes.has(r.sku)) {
-        onNotify(`Code ${r.sku} is used for two sizes. Each size needs its own code.`, 'error');
+        onNotify(`Code ${r.sku} is used twice. Each size / colour needs its own code.`, 'error');
         return;
       }
       const clash = products.find((p) => p.sku.trim().toUpperCase() === r.sku);
@@ -332,7 +424,7 @@ export function ProductsView({
           sku: r.sku,
           category: form.category.trim(),
           size: r.size,
-          color: form.color.trim(),
+          color: r.color,
           retailPrice: Number(form.retailPrice) || 0,
           wholesalePrice: Number(form.wholesalePrice) || 0,
           costPrice: Number(form.costPrice) || 0,
@@ -342,10 +434,13 @@ export function ProductsView({
         if (res.offline) anyOffline = true;
         saved.push(r.key);
       }
+      const usedColours = Array.from(new Set(rows.map((r) => r.color)));
+      const what =
+        usedColours.length > 1
+          ? `${rows.length} items (${usedColours.join(', ')})`
+          : `${rows.length} size${rows.length === 1 ? '' : 's'}: ${rows.map((r) => r.size).join(', ')}`;
       onNotify(
-        `Added ${form.name.trim()} in ${rows.length} size${rows.length === 1 ? '' : 's'}: ${rows
-          .map((r) => r.size)
-          .join(', ')}${anyOffline ? ' (offline, will sync when online)' : ''}.`,
+        `Added ${form.name.trim()} in ${what}${anyOffline ? ' (offline, will sync when online)' : ''}.`,
         'success'
       );
       setModalOpen(false);
@@ -651,7 +746,7 @@ export function ProductsView({
                               type="button"
                               onClick={() => openAddSizesModal(p)}
                               aria-label={`Add more sizes of ${p.name}`}
-                              title="Add more sizes"
+                              title="Add more sizes / colours"
                               className="w-9 h-9 rounded-lg hover:bg-[#FAF7F4] inline-flex items-center justify-center text-[#6E5A56] hover:text-[#6B1E33] cursor-pointer"
                             >
                               <Layers className="w-4 h-4" />
@@ -732,9 +827,9 @@ export function ProductsView({
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-[#2B1D1B]/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl border border-[#E9DFD9] max-h-[90vh] overflow-y-auto">
-            <div className="px-5 py-4 border-b border-[#E9DFD9] flex items-center justify-between sticky top-0 bg-white">
+            <div className="px-5 py-4 border-b border-[#E9DFD9] flex items-center justify-between sticky top-0 z-10 bg-white">
               <h3 className="font-display text-2xl font-semibold text-[#2B1D1B]">
-                {editingProduct ? 'Edit Product' : existingSizes.length ? 'Add More Sizes' : 'Add New Product'}
+                {editingProduct ? 'Edit Product' : existingSizes.length ? 'Add More Sizes / Colours' : 'Add New Product'}
               </h3>
               <button
                 type="button"
@@ -767,7 +862,7 @@ export function ProductsView({
                     }`}
                   >
                     <Layers className="w-3.5 h-3.5" />
-                    Many sizes
+                    Many sizes / colours
                   </button>
                 </div>
               )}
@@ -786,7 +881,11 @@ export function ProductsView({
 
                 <label className="block">
                   <span className="text-xs font-medium text-[#6E5A56]">
-                    {multiSize && !editingProduct ? 'Main Code (sizes get -34B etc.)' : 'SKU / Code'}
+                    {multiSize && !editingProduct
+                      ? manyColours
+                        ? 'Main Code (gets -BLACK-34B etc.)'
+                        : 'Main Code (sizes get -34B etc.)'
+                      : 'SKU / Code'}
                   </span>
                   <span className="relative block mt-1">
                     <input
@@ -897,6 +996,7 @@ export function ProductsView({
                 </label>
                 )}
 
+                {!(multiSize && !editingProduct) && (
                 <label className="block">
                   <span className="text-xs font-medium text-[#6E5A56]">Color</span>
                   <input
@@ -908,6 +1008,7 @@ export function ProductsView({
                     className="mt-1 w-full h-11 px-3 rounded-lg border border-[#E9DFD9] text-sm focus:outline-none focus:border-[#6B1E33]"
                   />
                 </label>
+                )}
 
                 {!(multiSize && !editingProduct) && (
                 <label className="block">
@@ -926,20 +1027,71 @@ export function ProductsView({
                 {multiSize && !editingProduct && (
                   <div className="sm:col-span-2 rounded-xl border border-[#E9DFD9] bg-[#FAF7F4]/60 p-3 space-y-3">
                     <div>
-                      <div className="text-xs font-semibold text-[#2B1D1B]">Sizes, stock and code</div>
+                      <div className="text-xs font-semibold text-[#2B1D1B]">1. Colours</div>
                       <p className="text-[11px] text-[#6E5A56] mt-0.5">
-                        Tap sizes to add them. Each size gets its own stock and its own code / barcode (you can scan the
-                        printed barcode instead).
+                        Add every colour this product comes in (for example Black, Skin, Red).
+                      </p>
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {colours.map((c) => (
+                          <span
+                            key={c}
+                            className="h-8 pl-2.5 pr-1 rounded-lg border border-[#6B1E33] bg-[#6B1E33] text-white text-xs font-semibold inline-flex items-center gap-1"
+                          >
+                            {c}
+                            <button
+                              type="button"
+                              onClick={() => removeColour(c)}
+                              aria-label={`Remove colour ${c}`}
+                              className="w-6 h-6 rounded-md inline-flex items-center justify-center hover:bg-white/20 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                      <div className="flex gap-1.5 mt-2">
+                        <input
+                          type="text"
+                          value={colourDraft}
+                          onChange={(e) => setColourDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ',') {
+                              e.preventDefault();
+                              addColour();
+                            }
+                          }}
+                          placeholder={colours.length ? 'Another colour' : 'Colour, e.g. Black'}
+                          aria-label="Colour name"
+                          className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-[#E9DFD9] bg-white text-sm focus:outline-none focus:border-[#6B1E33]"
+                        />
+                        <button
+                          type="button"
+                          onClick={addColour}
+                          className="h-10 px-3 rounded-lg border border-[#6B1E33] text-[#6B1E33] bg-white text-xs font-semibold inline-flex items-center gap-1 hover:bg-[#FAF7F4] cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Add colour
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs font-semibold text-[#2B1D1B]">2. Sizes, stock and code</div>
+                      <p className="text-[11px] text-[#6E5A56] mt-0.5">
+                        Tap sizes to add them{manyColours ? ' in every colour' : ''}. Each {manyColours ? 'colour + size' : 'size'}{' '}
+                        gets its own stock and its own code / barcode (you can scan the printed barcode instead).
                       </p>
                       {existingSizes.length > 0 && (
                         <p className="text-[11px] text-[#6E5A56] mt-1">
-                          Already added: <strong className="text-[#2B1D1B]">{existingSizes.join(', ')}</strong>
+                          Already added:{' '}
+                          <strong className="text-[#2B1D1B]">
+                            {existingSizes.map((x) => `${x.color} ${x.size}`).join(', ')}
+                          </strong>
                         </p>
                       )}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {(/bra|lingerie/i.test(form.category) ? BRA_SIZES : LETTER_SIZES)
-                        .filter((sz) => !existingSizes.some((x) => x.trim().toUpperCase() === sz))
+                        .filter((sz) => colours.length === 0 || colours.some((c) => !isExisting(c, sz)))
                         .map((sz) => {
                           const on = sizeRows.some((r) => r.size.trim().toUpperCase() === sz);
                           return (
@@ -967,71 +1119,79 @@ export function ProductsView({
                         <span>Code / Barcode</span>
                         <span />
                       </div>
-                      {sizeRows.map((r) => (
-                        <div key={r.key} className="grid grid-cols-[64px_64px_1fr_32px] gap-1.5 items-center">
-                          <input
-                            type="text"
-                            value={r.size}
-                            onChange={(e) => updateSizeRow(r.key, { size: e.target.value })}
-                            placeholder="34B"
-                            aria-label="Size"
-                            className="h-10 px-2 rounded-lg border border-[#E9DFD9] bg-white text-sm font-semibold focus:outline-none focus:border-[#6B1E33]"
-                          />
-                          <input
-                            type="number"
-                            min={0}
-                            inputMode="numeric"
-                            value={r.stock}
-                            onChange={(e) => updateSizeRow(r.key, { stock: e.target.value })}
-                            placeholder="0"
-                            aria-label={`Stock for size ${r.size || ''}`}
-                            className="h-10 px-2 rounded-lg border border-[#E9DFD9] bg-white font-mono tabular-nums text-sm focus:outline-none focus:border-[#6B1E33]"
-                          />
-                          <span className="relative block min-w-0">
-                            <input
-                              type="text"
-                              value={r.sku}
-                              onChange={(e) => updateSizeRow(r.key, { sku: e.target.value, skuTouched: true })}
-                              placeholder="Code"
-                              aria-label={`Code for size ${r.size || ''}`}
-                              className="w-full h-10 pl-2 pr-10 rounded-lg border border-[#E9DFD9] bg-white font-mono text-xs focus:outline-none focus:border-[#6B1E33]"
-                            />
-                            <ScanButton
-                              onScan={(code) => {
-                                updateSizeRow(r.key, { sku: code, skuTouched: true });
-                                const clash = products.find(
-                                  (p) => p.sku.trim().toLowerCase() === code.trim().toLowerCase()
-                                );
-                                if (clash) onNotify(`Code ${code} is already used by ${clash.name}.`, 'error');
-                              }}
-                              onError={(m) => onNotify(m, 'error')}
-                            />
-                          </span>
+                      {colours.map((c) => (
+                        <div key={c} className="space-y-1.5">
+                          {manyColours && (
+                            <div className="text-[11px] font-bold text-[#6B1E33] pt-1">{c}</div>
+                          )}
+                          {sizeRows.filter((r) => r.color === c).map((r) => (
+                            <div key={r.key} className="grid grid-cols-[64px_64px_1fr_32px] gap-1.5 items-center">
+                              <input
+                                type="text"
+                                value={r.size}
+                                onChange={(e) => updateSizeRow(r.key, { size: e.target.value })}
+                                placeholder="34B"
+                                aria-label="Size"
+                                className="h-10 px-2 rounded-lg border border-[#E9DFD9] bg-white text-sm font-semibold focus:outline-none focus:border-[#6B1E33]"
+                              />
+                              <input
+                                type="number"
+                                min={0}
+                                inputMode="numeric"
+                                value={r.stock}
+                                onChange={(e) => updateSizeRow(r.key, { stock: e.target.value })}
+                                placeholder="0"
+                                aria-label={`Stock for size ${r.size || ''}`}
+                                className="h-10 px-2 rounded-lg border border-[#E9DFD9] bg-white font-mono tabular-nums text-sm focus:outline-none focus:border-[#6B1E33]"
+                              />
+                              <span className="relative block min-w-0">
+                                <input
+                                  type="text"
+                                  value={r.sku}
+                                  onChange={(e) => updateSizeRow(r.key, { sku: e.target.value, skuTouched: true })}
+                                  placeholder="Code"
+                                  aria-label={`Code for size ${r.size || ''}`}
+                                  className="w-full h-10 pl-2 pr-10 rounded-lg border border-[#E9DFD9] bg-white font-mono text-xs focus:outline-none focus:border-[#6B1E33]"
+                                />
+                                <ScanButton
+                                  onScan={(code) => {
+                                    updateSizeRow(r.key, { sku: code, skuTouched: true });
+                                    const clash = products.find(
+                                      (p) => p.sku.trim().toLowerCase() === code.trim().toLowerCase()
+                                    );
+                                    if (clash) onNotify(`Code ${code} is already used by ${clash.name}.`, 'error');
+                                  }}
+                                  onError={(m) => onNotify(m, 'error')}
+                                />
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setSizeRows((rows) => rows.filter((x) => x.key !== r.key))}
+                                aria-label={`Remove size ${r.size}`}
+                                className="w-8 h-10 rounded-lg inline-flex items-center justify-center text-[#6E5A56] hover:text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            </div>
+                          ))}
                           <button
                             type="button"
-                            onClick={() => setSizeRows((rows) => rows.filter((x) => x.key !== r.key))}
-                            aria-label={`Remove size ${r.size}`}
-                            className="w-8 h-10 rounded-lg inline-flex items-center justify-center text-[#6E5A56] hover:text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
+                            onClick={() => setSizeRows((rows) => [...rows, newSizeRow(form.sku, c)])}
+                            className="w-full h-9 rounded-lg border border-dashed border-[#C9B6AE] text-xs font-semibold text-[#6B1E33] inline-flex items-center justify-center gap-1 hover:bg-white cursor-pointer"
                           >
-                            <X className="w-4 h-4" />
+                            <Plus className="w-3.5 h-3.5" />
+                            Add another size{manyColours ? ` in ${c}` : ''}
                           </button>
                         </div>
                       ))}
-                      <button
-                        type="button"
-                        onClick={() => setSizeRows((rows) => [...rows, newSizeRow(form.sku)])}
-                        className="w-full h-9 rounded-lg border border-dashed border-[#C9B6AE] text-xs font-semibold text-[#6B1E33] inline-flex items-center justify-center gap-1 hover:bg-white cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        Add another size
-                      </button>
                       {sizeRows.some((r) => r.size.trim()) && (
                         <p className="text-[11px] text-[#6E5A56]">
                           Total stock:{' '}
                           <strong className="font-mono tabular-nums text-[#2B1D1B]">
                             {sizeRows.reduce((t, r) => t + Math.max(0, Math.floor(Number(r.stock) || 0)), 0)}
                           </strong>{' '}
-                          in {sizeRows.filter((r) => r.size.trim()).length} sizes
+                          in {sizeRows.filter((r) => r.size.trim()).length}{' '}
+                          {manyColours ? `items (${colours.length} colours)` : 'sizes'}
                         </p>
                       )}
                     </div>
@@ -1110,6 +1270,7 @@ export function ProductsView({
                       : multiSize
                         ? (() => {
                             const n = sizeRows.filter((r) => r.size.trim()).length;
+                            if (manyColours) return n ? `Add ${n} Item${n === 1 ? '' : 's'}` : 'Add Items';
                             return n ? `Add ${n} Size${n === 1 ? '' : 's'}` : 'Add Sizes';
                           })()
                         : 'Add Product'}
