@@ -871,7 +871,9 @@ export async function buildReceiptPdfBlob(
       `${it.size || '-'} / ${it.color || '-'}`,
       String(it.qty),
       formatMoney(currency, it.unitPrice),
-      formatMoney(currency, it.lineTotal),
+      (it.discount || 0) > 0
+        ? `${formatMoney(currency, it.lineTotal)}\nDisc -${formatMoney(currency, it.discount || 0)}`
+        : formatMoney(currency, it.lineTotal),
     ]),
     columnStyles: {
       2: { halign: 'center', cellWidth: 11 },

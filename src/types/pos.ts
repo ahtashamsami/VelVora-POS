@@ -245,6 +245,29 @@ export function getAccountTierLabel(tier: AccountTier): string {
   return 'Staff';
 }
 
+/** Sum of the discounts given on individual products of a bill. */
+export function itemDiscountTotal(items: Array<{ discount?: number }>): number {
+  return Number(items.reduce((sum, it) => sum + (Number(it.discount) || 0), 0).toFixed(2));
+}
+
+/**
+ * Price actually paid per unit for one bill line: its own product discount first,
+ * then its share of any extra whole-bill discount. Used for refunds.
+ */
+export function effectiveItemUnitPrice(
+  bill: { subTotal: number; discount: number; items: Array<{ discount?: number }> },
+  item: { unitPrice: number; qty: number; lineTotal: number; discount?: number }
+): number {
+  const lineDiscounts = itemDiscountTotal(bill.items);
+  const extra = Math.max(0, bill.discount - lineDiscounts);
+  const base = bill.subTotal - lineDiscounts;
+  const extraRatio = base > 0 ? Math.min(1, extra / base) : 0;
+  const qty = item.qty > 0 ? item.qty : 1;
+  const lineGross = item.lineTotal || item.unitPrice * qty;
+  const lineNet = Math.max(0, lineGross - (Number(item.discount) || 0));
+  return Number(((lineNet / qty) * (1 - extraRatio)).toFixed(2));
+}
+
 export function canViewWholesalePrice(
   user: Pick<AuthUser, 'role' | 'roleLabel'> | null | undefined
 ): boolean {
@@ -315,7 +338,10 @@ export interface BillItem {
   unitPrice: number;
   qty: number;
   packed: boolean;
+  /** Gross line amount (qty × unitPrice), before this line's own discount. */
   lineTotal: number;
+  /** Discount (amount, whole line) given on this product only. 0 / missing = none. */
+  discount?: number;
 }
 
 export interface Bill {
@@ -325,6 +351,7 @@ export interface Bill {
   customerId: number | null;
   customerName: string;
   subTotal: number;
+  /** Total discount on the bill = sum of item discounts + extra whole-bill discount. */
   discount: number;
   labour: number;
   tax: number;
@@ -421,6 +448,8 @@ export interface ReceiptPayload {
     unitPrice: number;
     qty: number;
     lineTotal: number;
+    /** Discount on this product line (amount). */
+    discount?: number;
   }>;
 }
 

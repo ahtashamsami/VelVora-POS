@@ -16,6 +16,7 @@ import type {
   ReturnRecord,
   StoreSettings,
 } from '../types/pos.ts';
+import { effectiveItemUnitPrice } from '../types/pos.ts';
 
 const WORKSPACE_CACHE_KEY = 'velvora_pos_workspace_cache_v1';
 const SYNC_QUEUE_KEY = 'velvora_pos_sync_queue_v1';
@@ -1152,8 +1153,6 @@ function buildLocalReturnLookup(bill: Bill): ReturnLookupBill {
     }
   }
 
-  const discountRatio =
-    bill.subTotal > 0 ? Math.min(1, Math.max(0, bill.discount / bill.subTotal)) : 0;
   let totalReturnableUnits = 0;
   const items: ReturnLookupItem[] = bill.items.map((item) => {
     const id = Number(item.id || 0);
@@ -1165,7 +1164,7 @@ function buildLocalReturnLookup(bill: Bill): ReturnLookupBill {
       id,
       alreadyReturnedQty,
       returnableQty,
-      effectiveUnitPrice: Number((item.unitPrice * (1 - discountRatio)).toFixed(2)),
+      effectiveUnitPrice: effectiveItemUnitPrice(bill, item),
     };
   });
 
