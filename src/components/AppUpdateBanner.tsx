@@ -45,6 +45,8 @@ export function AppUpdateBanner() {
     try {
       await downloadAndInstallUpdate(info, setPercent);
       setPercent(100);
+      // Installer is open now; bring the button back in case the user taps Cancel there.
+      window.setTimeout(() => setPercent(null), 4000);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Update failed.');
       setPercent(null);
@@ -87,14 +89,14 @@ export function AppUpdateBanner() {
               <button
                 type="button"
                 onClick={() => void handleUpdate()}
-                className="h-9 px-4 rounded-lg bg-[#6B1E33] hover:bg-[#541627] text-white text-xs font-semibold cursor-pointer"
+                className="h-9 px-4 rounded-lg bg-[#6B1E33] hover:bg-[#541627] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
               >
                 Update karein
               </button>
               <button
                 type="button"
                 onClick={handleLater}
-                className="h-9 px-3 rounded-lg border border-[#E9DFD9] text-xs text-[#6E5A56] cursor-pointer"
+                className="h-9 px-3 rounded-lg border border-[#E9DFD9] text-xs text-[#6E5A56] whitespace-nowrap cursor-pointer"
               >
                 Baad mein
               </button>
