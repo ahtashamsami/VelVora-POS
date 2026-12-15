@@ -87,11 +87,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="apk-build-${{ github.run_number }}"
-          gh release create "$TAG" VelVora-POS.apk \
-            --target "${{ github.sha }}" \
-            --prerelease \
-            --title "VelVora POS APK (test build ${{ github.run_number }})" \
-            --notes "Debug APK for testing. Connects to https://pos.velvoraintimates.com"
+          # A build of exactly the current main is "official": it becomes the latest
+          # release, which installed apps see as "New update available".
+          git fetch --depth=1 origin main
+          if [ "$(git rev-parse FETCH_HEAD)" = "${{ github.sha }}" ]; then
+            gh release create "$TAG" VelVora-POS.apk \
+              --target "${{ github.sha }}" \
+              --latest \
+              --title "VelVora POS APK (build ${{ github.run_number }})" \
+              --notes "Official APK from main. Connects to https://pos.velvoraintimates.com"
+          else
+            gh release create "$TAG" VelVora-POS.apk \
+              --target "${{ github.sha }}" \
+              --prerelease \
+              --latest=false \
+              --title "VelVora POS APK (test build ${{ github.run_number }})" \
+              --notes "Test APK (not from main). Connects to https://pos.velvoraintimates.com"
+          fi
 
   # Opens the fresh APK on an Android emulator and attaches the device log and a
   # screenshot to the same release, so native features can be checked without a phone.

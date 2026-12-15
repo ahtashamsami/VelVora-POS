@@ -59,6 +59,7 @@ import type {
   DevicePrinterConfig,
 } from './lib/thermalPrinter.ts';
 import { AuthScreen } from './components/AuthScreen.tsx';
+import { AppUpdateBanner } from './components/AppUpdateBanner.tsx';
 import { DashboardView } from './components/DashboardView.tsx';
 import { NewBillView } from './components/NewBillView.tsx';
 import { ProductsView } from './components/ProductsView.tsx';
@@ -633,6 +634,7 @@ export default function App() {
           onAuthenticated={handleAuthenticated}
         />
         <OfflineIndicator />
+        <AppUpdateBanner />
       </>
     );
   }
@@ -1478,6 +1480,7 @@ export default function App() {
 
       {/* OFFLINE CONNECTIVITY & SYNC INDICATOR */}
       <OfflineIndicator onManualSync={() => void runOfflineSync(false)} />
+      <AppUpdateBanner />
     </div>
 
     {/* DEDICATED PRINT-ONLY STAGE (SINGLE CENTERED RECEIPT, EXACT HEIGHT) */}

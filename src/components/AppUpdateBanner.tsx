@@ -1,0 +1,112 @@
+import React, { useEffect, useState } from 'react';
+import { Download, X } from 'lucide-react';
+import {
+  checkForAppUpdate,
+  currentBuildNumber,
+  downloadAndInstallUpdate,
+  type AppUpdateInfo,
+} from '../lib/appUpdate.ts';
+import { isAndroidApp } from '../lib/nativePlugins.ts';
+
+const SNOOZE_KEY = 'velvora.updateSnoozedBuild';
+const RECHECK_MS = 6 * 60 * 60 * 1000;
+
+/** Android app only: shows "New update available" with an Update button. */
+export function AppUpdateBanner() {
+  const [info, setInfo] = useState<AppUpdateInfo | null>(null);
+  const [percent, setPercent] = useState<number | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!isAndroidApp()) return;
+    let cancelled = false;
+    const run = async () => {
+      const found = await checkForAppUpdate();
+      if (cancelled || !found) return;
+      if (localStorage.getItem(SNOOZE_KEY) === String(found.build)) return;
+      setInfo(found);
+    };
+    void run();
+    const t = window.setInterval(() => void run(), RECHECK_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(t);
+    };
+  }, []);
+
+  if (!info) return null;
+
+  const downloading = percent !== null && !error;
+
+  async function handleUpdate() {
+    if (!info) return;
+    setError('');
+    setPercent(0);
+    try {
+      await downloadAndInstallUpdate(info, setPercent);
+      setPercent(100);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Update failed.');
+      setPercent(null);
+    }
+  }
+
+  function handleLater() {
+    if (info) localStorage.setItem(SNOOZE_KEY, String(info.build));
+    setInfo(null);
+  }
+
+  return (
+    <div
+      role="status"
+      className="fixed left-3 right-3 bottom-20 z-[60] mx-auto max-w-md rounded-xl border border-[#6B1E33]/30 bg-white shadow-lg p-3.5"
+    >
+      <div className="flex items-start gap-3">
+        <div className="w-9 h-9 rounded-full bg-[#F8EFF1] text-[#6B1E33] flex items-center justify-center shrink-0">
+          <Download className="w-4.5 h-4.5" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-semibold text-[#2B1D1B]">Naya update aaya hai (build {info.build})</div>
+          <div className="text-xs text-[#6E5A56] mt-0.5">
+            Aap ke paas build {currentBuildNumber()} hai. Update dabayein, phir Android par "Install" / "Update" dabayein. Data
+            mehfooz rahega.
+          </div>
+          {downloading && (
+            <div className="mt-2">
+              <div className="h-1.5 rounded-full bg-[#E9DFD9] overflow-hidden">
+                <div className="h-full bg-[#6B1E33] transition-all" style={{ width: `${percent}%` }} />
+              </div>
+              <div className="text-[11px] text-[#6E5A56] mt-1">
+                {percent! < 100 ? `Download ho raha hai… ${percent}%` : 'Install screen khul rahi hai…'}
+              </div>
+            </div>
+          )}
+          {error && <div className="text-xs text-[#B91C1C] mt-1.5">{error}</div>}
+          {!downloading && (
+            <div className="mt-2.5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => void handleUpdate()}
+                className="h-9 px-4 rounded-lg bg-[#6B1E33] hover:bg-[#541627] text-white text-xs font-semibold cursor-pointer"
+              >
+                Update karein
+              </button>
+              <button
+                type="button"
+                onClick={handleLater}
+                className="h-9 px-3 rounded-lg border border-[#E9DFD9] text-xs text-[#6E5A56] cursor-pointer"
+              >
+                Baad mein
+              </button>
+            </div>
+          )}
+        </div>
+        {!downloading && (
+          <button type="button" onClick={handleLater} aria-label="Close" className="text-[#6E5A56] cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
