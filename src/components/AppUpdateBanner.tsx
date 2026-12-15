@@ -68,10 +68,10 @@ export function AppUpdateBanner() {
           <Download className="w-4.5 h-4.5" />
         </div>
         <div className="flex-1 min-w-0">
-          <div className="text-sm font-semibold text-[#2B1D1B]">Naya update aaya hai (build {info.build})</div>
+          <div className="text-sm font-semibold text-[#2B1D1B]">New update available (build {info.build})</div>
           <div className="text-xs text-[#6E5A56] mt-0.5">
-            Aap ke paas build {currentBuildNumber()} hai. Update dabayein, phir Android par "Install" / "Update" dabayein. Data
-            mehfooz rahega.
+            You have build {currentBuildNumber()}. Tap Update, then tap "Update" / "Install" on the Android screen. Your data
+            stays safe.
           </div>
           {downloading && (
             <div className="mt-2">
@@ -79,7 +79,7 @@ export function AppUpdateBanner() {
                 <div className="h-full bg-[#6B1E33] transition-all" style={{ width: `${percent}%` }} />
               </div>
               <div className="text-[11px] text-[#6E5A56] mt-1">
-                {percent! < 100 ? `Download ho raha hai… ${percent}%` : 'Install screen khul rahi hai…'}
+                {percent! < 100 ? `Downloading… ${percent}%` : 'Opening the install screen…'}
               </div>
             </div>
           )}
@@ -91,14 +91,14 @@ export function AppUpdateBanner() {
                 onClick={() => void handleUpdate()}
                 className="h-9 px-4 rounded-lg bg-[#6B1E33] hover:bg-[#541627] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
               >
-                Update karein
+                Update
               </button>
               <button
                 type="button"
                 onClick={handleLater}
                 className="h-9 px-3 rounded-lg border border-[#E9DFD9] text-xs text-[#6E5A56] whitespace-nowrap cursor-pointer"
               >
-                Baad mein
+                Later
               </button>
             </div>
           )}

@@ -67,9 +67,9 @@ export async function downloadAndInstallUpdate(
   } catch (err) {
     const e = err as { code?: string; message?: string };
     if (e?.code === 'NEEDS_PERMISSION') {
-      throw new Error('Settings mein "Allow from this source" ON karein, phir wapas aa kar dobara Update dabayein.');
+      throw new Error('Turn ON "Allow from this source" in Settings, then come back and tap Update again.');
     }
-    throw new Error(e?.message || 'Update download nahi ho saka. Internet check karke dobara try karein.');
+    throw new Error(e?.message || 'Could not download the update. Check the internet and try again.');
   } finally {
     void handle.remove();
   }
