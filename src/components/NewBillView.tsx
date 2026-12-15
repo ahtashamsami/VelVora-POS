@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronLeft,
+  ChevronUp,
   Minus,
   PauseCircle,
   Plus,
@@ -147,6 +149,13 @@ export function NewBillView({
     resolveEffectivePaperWidth(settings.defaultPaperWidth)
   );
   const [submitting, setSubmitting] = useState(false);
+  // Mobile only: the bill opens as a full-screen sheet from the bottom bar.
+  const [billSheetOpen, setBillSheetOpen] = useState(false);
+  const itemCount = useMemo(() => items.reduce((sum, it) => sum + it.qty, 0), [items]);
+
+  useEffect(() => {
+    if (items.length === 0) setBillSheetOpen(false);
+  }, [items.length]);
 
   const categories = useMemo(() => {
     const set = new Set<string>(['All']);
@@ -545,7 +554,29 @@ export function NewBillView({
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+    <div className={`grid grid-cols-1 lg:grid-cols-12 gap-5 items-start ${items.length > 0 ? 'pb-20 lg:pb-0' : ''}`}>
+      {/* MOBILE: bill summary bar above the bottom tabs; tap to open the full bill */}
+      {items.length > 0 && !billSheetOpen && (
+        <button
+          type="button"
+          onClick={() => setBillSheetOpen(true)}
+          className="lg:hidden fixed left-3 right-3 z-30 bottom-[calc(66px+env(safe-area-inset-bottom))] h-14 px-4 rounded-xl bg-[#6B1E33] text-white shadow-lg flex items-center justify-between gap-3 cursor-pointer"
+        >
+          <span className="text-left leading-tight">
+            <span className="block text-[11px] opacity-80">
+              {itemCount} item{itemCount === 1 ? '' : 's'} in bill
+            </span>
+            <span className="block font-mono tabular-nums text-base font-bold">
+              {cur} {grandTotal.toLocaleString()}
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-sm font-semibold bg-white/15 rounded-lg px-3 h-9">
+            View Bill
+            <ChevronUp className="w-4 h-4" />
+          </span>
+        </button>
+      )}
+
       {/* LEFT: Catalog Quick-Pick */}
       <div className="lg:col-span-7 bg-white border border-[#E9DFD9] rounded-xl overflow-hidden">
         <div className="p-4 border-b border-[#E9DFD9] space-y-3">
@@ -652,7 +683,23 @@ export function NewBillView({
       </div>
 
       {/* RIGHT: Active Bill & Checkout */}
-      <div className="lg:col-span-5 bg-white border border-[#E9DFD9] rounded-xl overflow-hidden flex flex-col">
+      <div
+        className={`${
+          billSheetOpen ? 'fixed inset-0 z-40 flex overflow-y-auto pb-safe' : 'hidden'
+        } lg:static lg:z-auto lg:flex lg:col-span-5 lg:rounded-xl lg:border lg:overflow-hidden bg-white border-[#E9DFD9] flex-col`}
+      >
+        {/* Mobile sheet header */}
+        <div className="lg:hidden sticky top-0 z-10 px-3 h-14 border-b border-[#E9DFD9] bg-white flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setBillSheetOpen(false)}
+            className="h-10 px-2 -ml-1 inline-flex items-center gap-1 text-sm font-medium text-[#6B1E33] cursor-pointer"
+          >
+            <ChevronLeft className="w-5 h-5" />
+            Add more products
+          </button>
+          <span className="text-sm font-semibold text-[#2B1D1B]">Current Bill</span>
+        </div>
         <div className="px-4 py-3.5 border-b border-[#E9DFD9] flex items-center justify-between gap-2 bg-[#FAF7F4]/60">
           <div className="min-w-0">
             <div className="text-xs text-[#6E5A56]">
@@ -679,7 +726,7 @@ export function NewBillView({
         </div>
 
         {/* Cart Items Table */}
-        <div className="min-h-[220px] max-h-[340px] overflow-y-auto divide-y divide-[#E9DFD9]">
+        <div className="min-h-[220px] lg:max-h-[340px] lg:overflow-y-auto divide-y divide-[#E9DFD9]">
           {items.length === 0 ? (
             <div className="py-12 px-4 text-center">
               <p className="text-sm font-medium text-[#2B1D1B]">Bill is empty</p>
