@@ -25,12 +25,14 @@ void import('./lib/nativePlugins.ts').then(async ({ isAndroidApp }) => {
   if (!isAndroidApp()) return;
   const { Capacitor } = await import('@capacitor/core');
   const { getBiometricStatus } = await import('./lib/biometricLogin.ts');
-  const plugins = ['VelvoraBiometric', 'VelvoraPrinter', 'VelvoraScanner', 'StatusBar'].map(
+  const plugins = ['VelvoraBiometric', 'VelvoraPrinter', 'VelvoraScanner', 'VelvoraUpdater', 'StatusBar'].map(
     (n) => `${n}=${Capacitor.isPluginAvailable(n)}`
   );
   console.log('[VelvoraDiag] build', import.meta.env.VITE_APP_BUILD || 'dev');
   console.log('[VelvoraDiag] plugins', plugins.join(' '));
   console.log('[VelvoraDiag] biometric', JSON.stringify(await getBiometricStatus()));
+  const { checkForAppUpdate } = await import('./lib/appUpdate.ts');
+  console.log('[VelvoraDiag] update', JSON.stringify(await checkForAppUpdate()));
   console.log('[VelvoraDiag] bluetooth', typeof (navigator as Navigator & { bluetooth?: unknown }).bluetooth);
 });
 
