@@ -7,7 +7,9 @@
 import type { PluginListenerHandle } from '@capacitor/core';
 import { APP_BUILD, getNativePlugin, isAndroidApp } from './nativePlugins.ts';
 
-const LATEST_RELEASE_API = 'https://api.github.com/repos/ahtashamsami/VelVora-POS/releases/latest';
+const LATEST_RELEASE_API =
+  (import.meta.env.VITE_UPDATE_API as string | undefined) ||
+  'https://api.github.com/repos/ahtashamsami/VelVora-POS/releases/latest';
 
 export interface AppUpdateInfo {
   build: number;
