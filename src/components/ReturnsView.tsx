@@ -15,6 +15,7 @@ import {
 } from '../lib/offlineSync.ts';
 import { ScanButton } from './ScanButton.tsx';
 import { billNumberFromBarcode } from '../lib/billBarcode.ts';
+import { itemDiscountTotal } from '../types/pos.ts';
 import type {
   PaperWidth,
   PrintJob,
@@ -442,6 +443,23 @@ export function ReturnsView({
                           <span>
                             Refund Rate: {cur} {item.effectiveUnitPrice.toLocaleString()}
                           </span>
+                        </div>
+                        <div className="text-xs mt-0.5 flex flex-wrap items-center gap-x-2">
+                          <span className="text-[#6E5A56]">
+                            Sold at {cur} {item.unitPrice.toLocaleString()}
+                          </span>
+                          {(item.discount || 0) > 0 ? (
+                            <span className="px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#92400E] font-semibold">
+                              Discount on this item: -{cur} {(item.discount || 0).toLocaleString()}
+                              {item.qty > 1 ? ` (for ${item.qty} pcs)` : ''}
+                            </span>
+                          ) : (
+                            <span className="text-[#6E5A56]">
+                              {selectedBill.discount > itemDiscountTotal(selectedBill.items)
+                                ? 'No item discount (whole-bill discount shared in refund rate)'
+                                : 'No discount on this item'}
+                            </span>
+                          )}
                         </div>
                         <div className="text-xs text-[#6E5A56] mt-0.5">
                           Purchased: <strong className="font-mono text-[#2B1D1B]">{item.qty}</strong>

@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS bill_items (
   qty INTEGER NOT NULL CHECK (qty > 0),
   packed INTEGER NOT NULL DEFAULT 0,
   line_total REAL NOT NULL,
+  discount REAL NOT NULL DEFAULT 0,
   FOREIGN KEY (bill_id) REFERENCES bills(id) ON DELETE CASCADE,
   FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL
 );

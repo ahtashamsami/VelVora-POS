@@ -15,6 +15,7 @@ import {
   ALL_PAGE_PERMISSIONS,
   SALESPERSON_DEFAULT_PERMISSIONS,
   canViewWholesalePrice,
+  effectiveItemUnitPrice,
   getAccountTier,
 } from '../src/types/pos.ts';
 import type {
@@ -421,6 +422,7 @@ function mapBillItem(row: Record<string, unknown>): BillItem {
     qty: Number(row.qty),
     packed: Number(row.packed) === 1,
     lineTotal: Number(row.line_total),
+    discount: Number(row.discount ?? 0) || 0,
   };
 }
 
@@ -595,6 +597,7 @@ function buildReceiptPayload(bill: Bill, settings: StoreSettings, isDuplicateOve
       unitPrice: item.unitPrice,
       qty: item.qty,
       lineTotal: item.lineTotal,
+      discount: item.discount || 0,
     })),
   };
 }
@@ -687,15 +690,13 @@ async function buildReturnLookupBill(db: D1Database, bill: Bill): Promise<Return
     returnedMap.set(Number(r.bill_item_id), Number(r.returned_qty));
   }
 
-  const discountRatio = bill.subTotal > 0 ? Math.min(1, Math.max(0, bill.discount / bill.subTotal)) : 0;
-
   let totalReturnableUnits = 0;
   const lookupItems: ReturnLookupItem[] = bill.items.map((item) => {
     const itemId = Number(item.id || 0);
     const alreadyReturnedQty = returnedMap.get(itemId) || 0;
     const returnableQty = Math.max(0, item.qty - alreadyReturnedQty);
     totalReturnableUnits += returnableQty;
-    const effectiveUnitPrice = Number((item.unitPrice * (1 - discountRatio)).toFixed(2));
+    const effectiveUnitPrice = effectiveItemUnitPrice(bill, item);
     return {
       ...item,
       id: itemId,
@@ -790,6 +791,18 @@ async function resolveSessionSecret(env: Env): Promise<string> {
     .first<{ key_value: string }>();
   cachedDbSessionSecret = persisted?.key_value || candidate;
   return cachedDbSessionSecret;
+}
+
+let billItemDiscountReady = false;
+
+/** Adds bill_items.discount (per-product discount) on older databases. */
+async function ensureBillItemDiscountColumn(db: D1Database): Promise<void> {
+  if (billItemDiscountReady) return;
+  const info = await db.prepare('PRAGMA table_info(bill_items)').all<{ name: string }>();
+  if (!info.results.some((c) => c.name === 'discount')) {
+    await db.prepare('ALTER TABLE bill_items ADD COLUMN discount REAL NOT NULL DEFAULT 0').run();
+  }
+  billItemDiscountReady = true;
 }
 
 let billPrintCountReady = false;
@@ -2212,7 +2225,6 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
     if (rawItems.length === 0) return respond({ error: 'Add at least one product to the bill.' }, 400);
 
     const settings = await getSettingsRow(db);
-    const discount = cleanNum(body.discount, 0);
     const labour = cleanNum(body.labour, 0);
     const tax = cleanNum(body.tax, 0);
     const notes = cleanStr(body.notes, 240);
@@ -2235,8 +2247,10 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
       if (cust) customerName = cust.name;
     }
 
+    await ensureBillItemDiscountColumn(db);
     const normalizedItems: Array<Omit<BillItem, 'id'> & { costPrice: number }> = [];
     let subTotal = 0;
+    let itemDiscountTotal = 0;
 
     const allowWholesale = canViewWholesalePrice(authUser);
     for (const raw of rawItems) {
@@ -2262,8 +2276,10 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
       }
 
       const lineTotal = Number((unitPrice * qty).toFixed(2));
+      const lineDiscount = Number(Math.min(lineTotal, cleanNum(rec?.discount, 0)).toFixed(2));
       const costPrice = Number(prod.cost_price || 0);
       subTotal += lineTotal;
+      itemDiscountTotal += lineDiscount;
       normalizedItems.push({
         productId,
         productName: String(prod.name),
@@ -2277,10 +2293,13 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
         qty,
         packed,
         lineTotal,
+        discount: lineDiscount,
       });
     }
 
     subTotal = Number(subTotal.toFixed(2));
+    // Bill discount always includes every product's own discount (older apps send only a bill discount).
+    const discount = Number(Math.max(cleanNum(body.discount, 0), itemDiscountTotal).toFixed(2));
     const grandTotal = Number(Math.max(0, subTotal - discount + labour + tax).toFixed(2));
     const paidAmount = status === 'completed' ? Math.min(cleanNum(body.paidAmount, 0), grandTotal) : 0;
     const creditAmount = status === 'completed' ? Number(Math.max(0, grandTotal - paidAmount).toFixed(2)) : 0;
@@ -2327,8 +2346,8 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
           .prepare(
             `INSERT INTO bill_items (
               bill_id, product_id, product_name, sku, size, color, rack,
-              price_tier, unit_price, cost_price, qty, packed, line_total
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              price_tier, unit_price, cost_price, qty, packed, line_total, discount
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .bind(
             createdBillId,
@@ -2343,7 +2362,8 @@ async function handleApi(request: Request, env: Env, corsHeaders: Record<string,
             item.costPrice,
             item.qty,
             item.packed ? 1 : 0,
-            item.lineTotal
+            item.lineTotal,
+            item.discount || 0
           )
       );
       if (status === 'completed') {

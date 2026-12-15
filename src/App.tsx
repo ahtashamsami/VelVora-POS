@@ -600,6 +600,7 @@ export default function App() {
         unitPrice: it.unitPrice,
         qty: it.qty,
         lineTotal: it.lineTotal,
+        discount: it.discount || 0,
       })),
     };
   }

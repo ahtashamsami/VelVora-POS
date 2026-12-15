@@ -129,6 +129,14 @@ export function ThermalReceipt({ payload, paperWidth, printRoot = false }: Therm
                   {cur} {item.lineTotal.toLocaleString()}
                 </span>
               </div>
+              {!payload.isReturnSlip && (item.discount || 0) > 0 && (
+                <div className="flex justify-between text-[10.5px]">
+                  <span>Discount on this item</span>
+                  <span className="font-semibold">
+                    -{cur} {(item.discount || 0).toLocaleString()}
+                  </span>
+                </div>
+              )}
             </div>
           ))}
         </div>

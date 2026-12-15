@@ -29,6 +29,7 @@ import type {
   Product,
   StoreSettings,
 } from '../types/pos.ts';
+import { itemDiscountTotal } from '../types/pos.ts';
 import { resolveEffectivePaperWidth, saveDevicePrinterConfig } from '../lib/thermalPrinter.ts';
 
 interface NewBillViewProps {
@@ -79,7 +80,12 @@ export function NewBillView({
     return customers.find((c) => c.id === resumedHoldBill.customerId) ?? null;
   });
   const [items, setItems] = useState<BillItem[]>(resumedHoldBill?.items ?? []);
-  const [discount, setDiscount] = useState<number>(resumedHoldBill?.discount ?? 0);
+  // Extra discount on the whole bill (on top of each product's own discount).
+  const [discount, setDiscount] = useState<number>(() =>
+    resumedHoldBill
+      ? Math.max(0, Number((resumedHoldBill.discount - itemDiscountTotal(resumedHoldBill.items)).toFixed(2)))
+      : 0
+  );
   const [labour, setLabour] = useState<number>(resumedHoldBill?.labour ?? 0);
   const [tax, setTax] = useState<number>(resumedHoldBill?.tax ?? 0);
 
@@ -177,9 +183,11 @@ export function NewBillView({
     () => Number(items.reduce((sum, item) => sum + item.lineTotal, 0).toFixed(2)),
     [items]
   );
+  const itemDiscounts = useMemo(() => itemDiscountTotal(items), [items]);
+  const totalDiscount = Number((itemDiscounts + discount).toFixed(2));
   const grandTotal = useMemo(
-    () => Number(Math.max(0, subTotal - discount + labour + tax).toFixed(2)),
-    [subTotal, discount, labour, tax]
+    () => Number(Math.max(0, subTotal - totalDiscount + labour + tax).toFixed(2)),
+    [subTotal, totalDiscount, labour, tax]
   );
   const parsedPaidAmount = Math.min(grandTotal, Math.max(0, Number(paidAmountInput) || 0));
   const creditAmount = Number(Math.max(0, grandTotal - parsedPaidAmount).toFixed(2));
@@ -382,13 +390,26 @@ export function NewBillView({
         return prev;
       }
       const next = [...prev];
+      const lineTotal = Number((nextQty * target.unitPrice).toFixed(2));
       next[idx] = {
         ...target,
         qty: nextQty,
-        lineTotal: Number((nextQty * target.unitPrice).toFixed(2)),
+        lineTotal,
+        discount: Math.min(target.discount || 0, lineTotal),
       };
       return next;
     });
+  }
+
+  /** Discount (amount) for one product line only, so returns know which item was discounted. */
+  function setItemDiscount(idx: number, value: number) {
+    setItems((prev) =>
+      prev.map((it, i) =>
+        i === idx
+          ? { ...it, discount: Number(Math.min(it.lineTotal, Math.max(0, value || 0)).toFixed(2)) }
+          : it
+      )
+    );
   }
 
   function togglePacked(idx: number) {
@@ -436,7 +457,7 @@ export function NewBillView({
           customerId: selectedCustomer?.id ?? null,
           customerName: selectedCustomer?.name ?? 'Walking Customer',
           items,
-          discount,
+          discount: totalDiscount,
           labour,
           tax,
           paymentMethod: 'cash',
@@ -475,7 +496,7 @@ export function NewBillView({
           customerId: selectedCustomer?.id ?? null,
           customerName: selectedCustomer?.name ?? 'Walking Customer',
           items,
-          discount,
+          discount: totalDiscount,
           labour,
           tax,
           paymentMethod,
@@ -711,9 +732,29 @@ export function NewBillView({
                         <Plus className="w-3.5 h-3.5" />
                       </button>
                     </div>
+                    <label className="inline-flex items-center gap-1 text-[11px] text-[#6E5A56]">
+                      <span>Disc</span>
+                      <input
+                        type="number"
+                        min={0}
+                        inputMode="decimal"
+                        value={item.discount || ''}
+                        onChange={(e) => setItemDiscount(idx, Number(e.target.value))}
+                        placeholder="0"
+                        aria-label={`Discount on ${item.productName}`}
+                        className="w-16 h-7 px-1.5 rounded-md border border-[#E9DFD9] bg-white font-mono tabular-nums text-xs text-right focus:outline-none focus:border-[#6B1E33]"
+                      />
+                    </label>
                     <div className="flex items-center gap-2.5">
-                      <span className="font-mono tabular-nums text-sm font-semibold text-[#2B1D1B]">
-                        {cur} {item.lineTotal.toLocaleString()}
+                      <span className="text-right font-mono tabular-nums leading-tight">
+                        {(item.discount || 0) > 0 && (
+                          <span className="block text-[11px] text-[#6E5A56] line-through">
+                            {cur} {item.lineTotal.toLocaleString()}
+                          </span>
+                        )}
+                        <span className="text-sm font-semibold text-[#2B1D1B]">
+                          {cur} {Number((item.lineTotal - (item.discount || 0)).toFixed(2)).toLocaleString()}
+                        </span>
                       </span>
                       <button
                         type="button"
@@ -739,10 +780,18 @@ export function NewBillView({
               {cur} {subTotal.toLocaleString()}
             </span>
           </div>
+          {itemDiscounts > 0 && (
+            <div className="flex items-center justify-between">
+              <span className="text-[#6E5A56]">Item discounts</span>
+              <span className="font-mono tabular-nums font-medium text-[#B45309]">
+                -{cur} {itemDiscounts.toLocaleString()}
+              </span>
+            </div>
+          )}
 
           <div className="grid grid-cols-3 gap-2">
             <label className="block">
-              <span className="text-[11px] text-[#6E5A56]">Discount</span>
+              <span className="text-[11px] text-[#6E5A56]">Bill Discount</span>
               <input
                 type="number"
                 min={0}

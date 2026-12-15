@@ -613,6 +613,15 @@ export async function buildEscPosReceiptWithLogo(
       (payload.isReturnSlip ? '-' : '') +
       formatAmount(payload.currencySymbol, item.lineTotal);
     pushLine(padEscPosLine(qtyPrice, lineTotal, cols));
+    if (!payload.isReturnSlip && (item.discount || 0) > 0) {
+      pushLine(
+        padEscPosLine(
+          '  Item discount',
+          '-' + formatAmount(payload.currencySymbol, item.discount || 0),
+          cols
+        )
+      );
+    }
   }
 
   pushLine(sep);
