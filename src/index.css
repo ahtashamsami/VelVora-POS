@@ -101,7 +101,7 @@
    The bill receipt ([data-paper]) always stays plain white. */
 html.theme-glass {
   /* Clear water: light aqua at the top, deeper blue below, soft light ripples */
-  background:
+  --velvora-water:
     radial-gradient(40vmax 18vmax at 20% 12%, rgba(255, 255, 255, 0.7), transparent 70%),
     radial-gradient(35vmax 14vmax at 78% 30%, rgba(255, 255, 255, 0.45), transparent 70%),
     radial-gradient(45vmax 16vmax at 35% 62%, rgba(255, 255, 255, 0.35), transparent 70%),
@@ -109,6 +109,7 @@ html.theme-glass {
     radial-gradient(70vmax 50vmax at 100% 100%, rgba(38, 150, 196, 0.55), transparent 65%),
     radial-gradient(60vmax 45vmax at 0% 80%, rgba(64, 190, 210, 0.45), transparent 65%),
     linear-gradient(180deg, #EAF8FC 0%, #C6ECF6 40%, #9FDBEE 75%, #7CCBE5 100%);
+  background: var(--velvora-water);
   background-attachment: fixed;
   min-height: 100%;
 }
@@ -142,6 +143,13 @@ html.theme-glass [class~="fixed"][class~="inset-0"] > [class~="bg-white"] {
 /* Pop-up windows need to be easier to read over the dark overlay */
 html.theme-glass [class~="fixed"][class~="inset-0"] [class~="bg-white"]:not([data-paper], [data-paper] *) {
   background-color: rgba(255, 255, 255, 0.82) !important;
+}
+
+/* Full-screen sheets and covers (mobile bill, update notice): plain water
+   behind them, so nothing from the screen underneath shows through. */
+html.theme-glass [data-glass-cover] {
+  background: var(--velvora-water) !important;
+  background-attachment: fixed !important;
 }
 
 /* Light ivory / blush fills turn into lighter glass */

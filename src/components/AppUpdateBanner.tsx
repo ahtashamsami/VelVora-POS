@@ -60,8 +60,13 @@ export function AppUpdateBanner() {
 
   return (
     <div
-      role="status"
-      className="fixed left-3 right-3 bottom-20 z-[60] mx-auto max-w-md rounded-xl border border-[#6B1E33]/30 bg-white shadow-lg p-3.5"
+      data-glass-cover=""
+      className="fixed inset-0 z-[60] bg-[#2B1D1B]/55 backdrop-blur-md flex items-center justify-center p-4"
+    >
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="w-full max-w-md rounded-2xl border border-[#6B1E33]/30 bg-white shadow-xl p-4"
     >
       <div className="flex items-start gap-3">
         <div className="w-9 h-9 rounded-full bg-[#F8EFF1] text-[#6B1E33] flex items-center justify-center shrink-0">
@@ -109,6 +114,7 @@ export function AppUpdateBanner() {
           </button>
         )}
       </div>
+    </div>
     </div>
   );
 }

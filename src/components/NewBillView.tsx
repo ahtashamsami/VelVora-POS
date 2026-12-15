@@ -577,8 +577,10 @@ export function NewBillView({
         </button>
       )}
 
-      {/* LEFT: Catalog Quick-Pick */}
-      <div className="lg:col-span-7 bg-white border border-[#E9DFD9] rounded-xl overflow-hidden">
+      {/* LEFT: Catalog Quick-Pick (hidden on mobile while the bill is open) */}
+      <div
+        className={`${billSheetOpen ? 'hidden lg:block' : ''} lg:col-span-7 bg-white border border-[#E9DFD9] rounded-xl overflow-hidden`}
+      >
         <div className="p-4 border-b border-[#E9DFD9] space-y-3">
           <div className="flex flex-col sm:flex-row gap-2.5">
             <div className="relative flex-1">
@@ -684,6 +686,7 @@ export function NewBillView({
 
       {/* RIGHT: Active Bill & Checkout */}
       <div
+        data-glass-cover={billSheetOpen ? '' : undefined}
         className={`${
           billSheetOpen ? 'fixed inset-0 z-40 flex overflow-y-auto pb-safe' : 'hidden'
         } lg:static lg:z-auto lg:flex lg:col-span-5 lg:rounded-xl lg:border lg:overflow-hidden bg-white border-[#E9DFD9] flex-col`}
