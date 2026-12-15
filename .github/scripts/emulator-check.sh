@@ -39,6 +39,24 @@ adb shell input tap $((W / 2)) $((H * 68 / 100))
 sleep 4
 adb exec-out screencap -p > screen-keyboard.png
 
+# Update-flow test: allow installs, reopen app, tap "Update karein", capture installer
+adb shell appops set com.velvora.pos REQUEST_INSTALL_PACKAGES allow
+adb shell input keyevent 4
+sleep 2
+adb exec-out screencap -p > screen-banner.png
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+adb pull /sdcard/ui.xml ui.xml
+B=$(grep -o 'text="Update karein"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' ui.xml | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | head -1)
+echo "UPDATE BUTTON BOUNDS: $B" | tee -a install.txt
+if [ -n "$B" ]; then
+  X1=$(echo "$B" | sed 's/\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]/\1/'); Y1=$(echo "$B" | sed 's/\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]/\2/')
+  X2=$(echo "$B" | sed 's/\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]/\3/'); Y2=$(echo "$B" | sed 's/\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]/\4/')
+  adb shell input tap $(((X1 + X2) / 2)) $(((Y1 + Y2) / 2))
+  sleep 45
+fi
+adb exec-out screencap -p > screen-installer.png
+adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | tee -a install.txt
+
 adb logcat -d > logcat.txt
 { cat install.txt; grep -E "VelvoraDiag|AndroidRuntime|FATAL|Registering plugin instance" logcat.txt | head -200; } > diag.txt
 cat diag.txt

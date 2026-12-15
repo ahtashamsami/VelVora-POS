@@ -15,7 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VITE_API_URL: https://pos.velvoraintimates.com
-      VITE_APP_BUILD: ${{ github.run_number }}
+      VITE_APP_BUILD: '1'
+      VITE_UPDATE_API: https://api.github.com/repos/ahtashamsami/VelVora-POS/releases/tags/apk-build-47
       CAPACITOR_BUILD: '1'
     steps:
       - uses: actions/checkout@v4
@@ -139,5 +140,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "apk-build-${{ github.run_number }}" diag.txt logcat.txt screen.png screen-keyboard.png screen-old.png screen-upgraded.png \
+          gh release upload "apk-build-${{ github.run_number }}" diag.txt logcat.txt screen.png screen-keyboard.png screen-old.png screen-upgraded.png screen-banner.png screen-installer.png \
             --repo "${{ github.repository }}" --clobber || true
