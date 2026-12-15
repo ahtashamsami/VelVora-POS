@@ -41,8 +41,8 @@ adb exec-out screencap -p > screen-keyboard.png
 
 # Update-flow test: allow installs, reopen app, tap "Update karein", capture installer
 adb shell appops set com.velvora.pos REQUEST_INSTALL_PACKAGES allow
-adb shell input keyevent 4
-sleep 2
+adb shell am start -n com.velvora.pos/.MainActivity
+sleep 15
 adb exec-out screencap -p > screen-banner.png
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
 adb pull /sdcard/ui.xml ui.xml
