@@ -171,53 +171,321 @@ h3 {
   place-items: center;
 }
 
-/* ---------- Hero: the brand's petals, cropped large ---------- */
-.hero {
-  position: relative;
-  overflow: hidden;
-  margin: 14px clamp(12px, 3vw, 32px) 0;
-  border-radius: var(--r-lg);
-  background: var(--wine);
-  color: var(--white);
-  min-height: min(68vh, 540px);
+/* ---------- Top tabs: Looks / Shop all ---------- */
+.top-tabs {
   display: flex;
-  align-items: flex-end;
-  isolation: isolate;
+  gap: clamp(10px, 3vw, 28px);
 }
-.hero-mark {
-  position: absolute;
-  z-index: -1;
-  right: -18%;
-  top: -12%;
-  width: min(120vw, 760px);
-  height: auto;
-  opacity: 0.95;
-  animation: bloom 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+.top-tab {
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.95rem;
+  padding: 8px 2px;
+  border-bottom: 2px solid transparent;
 }
-@keyframes bloom {
-  from {
-    transform: translateY(40px) scale(0.92);
-    opacity: 0;
+.top-tab:hover,
+.top-tab:focus-visible {
+  border-bottom-color: var(--wine);
+}
+@media (max-width: 560px) {
+  .top-tabs {
+    display: none;
   }
 }
-.hero-copy {
-  padding: clamp(24px, 5vw, 56px);
-  max-width: 34rem;
-  background: linear-gradient(to top, var(--wine) 55%, transparent);
+
+/* ---------- Looks: shop the look ---------- */
+.looks {
+  --stage: #fbf7f3;
+  position: relative;
+  margin: 14px clamp(12px, 3vw, 32px) 0;
+  border-radius: var(--r-lg);
+  background:
+    radial-gradient(120% 80% at 30% 20%, #fffdfb 0%, transparent 60%),
+    var(--stage);
+  box-shadow: 0 1px 0 rgba(42, 23, 29, 0.04), 0 18px 50px -30px rgba(94, 26, 46, 0.35);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: clamp(16px, 3vw, 40px);
+  scroll-margin-top: 70px;
+  overflow: hidden;
+}
+.looks-loading {
+  min-height: 520px;
+  background: linear-gradient(100deg, var(--petal-deep) 30%, var(--petal) 50%, var(--petal-deep) 70%);
+  background-size: 300% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+@media (min-width: 900px) {
+  .looks {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: clamp(16px, 3vw, 48px);
+    align-items: center;
+    min-height: min(80vh, 640px);
+  }
+}
+.look-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.look-figures {
   width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2%;
+  height: clamp(260px, 40vh, 340px);
 }
-.hero h1 {
+@media (min-width: 900px) {
+  .look-figures {
+    height: clamp(340px, 56vh, 500px);
+  }
+}
+.look-main {
+  height: 100%;
+  width: 46%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  animation: lookIn 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.look-side {
+  height: 74%;
+  width: 24%;
+  padding: 0;
+  border: 0;
+  background: none;
+  opacity: 0.5;
+  filter: saturate(0.85);
+  transition: opacity 0.2s, transform 0.2s;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.look-side:hover {
+  opacity: 0.8;
+  transform: translateY(-4px);
+}
+.look-form {
+  width: 100%;
+  height: 100%;
+}
+.look-photo {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+.look-photo img,
+.look-photo .sample {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+@keyframes lookIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+.look-nav {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 10px;
+}
+.look-arrow {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--ink) 35%, transparent);
+  background: transparent;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  transition: background 0.15s;
+}
+.look-arrow:hover {
+  background: var(--white);
+}
+.look-arrow svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.look-dots {
+  display: flex;
+  gap: 2px;
+}
+.look-dot {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  padding: 0;
+  background: none;
+  display: grid;
+  place-items: center;
+}
+.look-dot::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ink) 25%, transparent);
+  transition: transform 0.2s, background 0.2s;
+}
+.look-dot.on::after {
+  background: var(--wine);
+  transform: scale(1.25);
+}
+
+.look-info {
+  animation: lookIn 0.55s 0.05s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  text-align: center;
+}
+@media (min-width: 900px) {
+  .look-info {
+    text-align: left;
+  }
+}
+.look-count {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.look-count span {
+  margin: 0 0.4em;
+}
+.look-title {
   font-family: var(--display);
+  font-style: italic;
   font-weight: 500;
-  font-size: clamp(2.3rem, 7.4vw, 4.4rem);
-  line-height: 1.02;
-  letter-spacing: -0.01em;
+  font-size: clamp(2.2rem, 5.4vw, 3.6rem);
+  line-height: 1.05;
+  color: var(--ink);
+  margin: 6px 0 6px;
 }
-.hero p {
-  margin: 16px 0 24px;
-  max-width: 30rem;
-  color: color-mix(in srgb, var(--white) 82%, var(--blush));
-  font-size: 1.05rem;
+.look-line {
+  margin: 0 0 18px;
+  color: var(--muted);
+}
+.rail {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(8px, 1.6vw, 18px);
+}
+/* The clothes rail the hangers hang from */
+.rail::before {
+  content: '';
+  position: absolute;
+  left: -2%;
+  right: -2%;
+  top: 6px;
+  height: 5px;
+  border-radius: 3px;
+  background: linear-gradient(#e9e2dc, #b9aea6 60%, #d9d0c9);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.08);
+}
+.rail-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  min-width: 0;
+}
+.rail-pic {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+.rail-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: var(--r-md);
+}
+.rail-pic .sample {
+  width: 100%;
+  height: 100%;
+  transition: transform 0.35s ease;
+  transform-origin: 50% 8%;
+}
+.rail-pic:hover .sample {
+  transform: rotate(-2deg);
+}
+/* On the rail the drawn pieces hang free, without their own backdrop */
+.rail-pic .sample > rect:first-of-type {
+  fill: transparent;
+}
+.rail-name {
+  margin: 8px 0 0;
+  font-weight: 700;
+  font-size: 0.92rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.rail-meta {
+  margin: 2px 0 8px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.rail-btn {
+  margin-top: auto;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--white);
+  font-weight: 600;
+  font-size: 0.85rem;
+  transition: background 0.15s, transform 0.1s;
+}
+.rail-btn:hover {
+  background: var(--wine);
+}
+.rail-btn:active {
+  transform: scale(0.97);
+}
+.look-all {
+  display: inline-block;
+  margin-top: 18px;
+  color: var(--wine);
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
+.eyebrow {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .look-main,
+  .look-info {
+    animation: none;
+  }
 }
 
 /* ---------- Buttons ---------- */
@@ -439,6 +707,19 @@ h3 {
 }
 .empty p {
   margin: 0 0 16px;
+}
+
+/* Drawn sample picture (until a real photo is uploaded) */
+.sample {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.card:hover .card-img .sample {
+  transform: scale(1.03);
+}
+.card-img .sample {
+  transition: transform 0.5s ease;
 }
 
 /* Photo stand-in: the petal mark in the product's colour */

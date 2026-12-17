@@ -21,6 +21,8 @@ import {
   saveFit,
   type FitProfile,
 } from './fit.ts';
+import { DressForm, SampleGarment, swatch } from './samples.tsx';
+import { buildLooks, type Look, type LookItem } from './looks.ts';
 
 // ---------------------------------------------------------------------------
 // Bag (kept in localStorage so it survives a refresh)
@@ -41,41 +43,6 @@ function loadBag(): BagLine[] {
   } catch {
     return [];
   }
-}
-
-// ---------------------------------------------------------------------------
-// Colour names from the POS → swatch colours
-// ---------------------------------------------------------------------------
-const COLOR_MAP: Array<[RegExp, string]> = [
-  [/burgundy|maroon|wine/i, '#6B1E33'],
-  [/black/i, '#1E1A1B'],
-  [/white|ivory/i, '#F7F3EF'],
-  [/skin|nude|beige|tan/i, '#D9B39A'],
-  [/cream/i, '#EFE3CF'],
-  [/peach/i, '#F2B9A0'],
-  [/baby pink|light pink/i, '#F3C6CF'],
-  [/pink|rose/i, '#E48AA4'],
-  [/red/i, '#B3243A'],
-  [/navy/i, '#1F2A4A'],
-  [/sky|light blue/i, '#9CC3E6'],
-  [/blue/i, '#3559A8'],
-  [/green|mint/i, '#5E8C6A'],
-  [/purple|lavender|lilac/i, '#9A7BB8'],
-  [/grey|gray|silver/i, '#9A9497'],
-  [/brown|coffee|choco/i, '#6A4636'],
-  [/yellow|mustard/i, '#E1B84A'],
-  [/orange/i, '#E07B3C'],
-];
-function swatch(color: string): string {
-  for (const [re, hex] of COLOR_MAP) if (re.test(color)) return hex;
-  return '#C98A97';
-}
-function isLight(hex: string): boolean {
-  const n = parseInt(hex.slice(1), 16);
-  const r = (n >> 16) & 255;
-  const g = (n >> 8) & 255;
-  const b = n & 255;
-  return r * 0.299 + g * 0.587 + b * 0.114 > 170;
 }
 
 // ---------------------------------------------------------------------------
@@ -111,9 +78,10 @@ function hasModel(v: ShopVariant): boolean {
   return ANGLES.some((a) => !!v.models?.[slotOf(a)]);
 }
 
-function ProductImage({ variant, name, eager, onModel, angle = 'front' }: {
+function ProductImage({ variant, name, category, eager, onModel, angle = 'front' }: {
   variant: ShopVariant;
   name: string;
+  category: string;
   eager?: boolean;
   onModel?: boolean;
   angle?: Angle;
@@ -134,12 +102,8 @@ function ProductImage({ variant, name, eager, onModel, angle = 'front' }: {
       />
     );
   }
-  const c = swatch(variant.color);
-  return (
-    <div className="ph" style={{ ['--ph' as string]: c }} role="img" aria-label={`${name}, ${variant.color}`}>
-      <PetalMark fill={c} inner={isLight(c) ? '#C98A97' : '#F3E4E6'} className="ph-mark" />
-    </div>
-  );
+  // No photo yet: a drawn sample of the piece in its own colour.
+  return <SampleGarment className="sample" category={category} name={name} color={variant.color} label={`${name}, ${variant.color} (sample picture)`} />;
 }
 
 // ---------------------------------------------------------------------------
@@ -216,6 +180,7 @@ export function ShopApp() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [category, setCategory] = useState('All');
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [openColor, setOpenColor] = useState<string | null>(null);
   const [bag, setBag] = useState<BagLine[]>(loadBag);
   const [bagOpen, setBagOpen] = useState(false);
   const [trackOpen, setTrackOpen] = useState(false);
@@ -258,7 +223,8 @@ export function ShopApp() {
     window.addEventListener('hashchange', fromHash);
     return () => window.removeEventListener('hashchange', fromHash);
   }, []);
-  const openProduct = (key: string | null) => {
+  const openProduct = (key: string | null, color: string | null = null) => {
+    setOpenColor(color);
     if (key) {
       location.hash = `p=${encodeURIComponent(key)}`;
     } else {
@@ -300,6 +266,8 @@ export function ShopApp() {
     );
   }, [catalog, category]);
 
+  const looks = useMemo(() => buildLooks(catalog?.products ?? []), [catalog]);
+
   const addToBag = (variant: ShopVariant, qty: number) => {
     setBag((prev) => {
       const existing = prev.find((l) => l.variantId === variant.id);
@@ -329,6 +297,10 @@ export function ShopApp() {
           <PetalMark className="brand-mark" />
           <span className="brand-word">VelVora</span>
         </button>
+        <nav className="top-tabs" aria-label="Sections">
+          <a href="#looks" className="top-tab">Looks</a>
+          <a href="#main" className="top-tab">Shop all</a>
+        </nav>
         <nav className="top-actions" aria-label="Shop">
           <button type="button" className="fit-btn" onClick={() => setFitOpen(true)}>
             {fitSummary(fit) ? 'My fit' : 'Find my fit'}
@@ -350,23 +322,17 @@ export function ShopApp() {
 
       {view === 'shop' && (
         <>
-          <section className="hero">
-            <div className="hero-copy">
-              <h1>
-                Made to fit.
-                <br />
-                Delivered to your door.
-              </h1>
-              <p>
-                Bras and intimates from our shop in Mailsi. Choose your size, order here, and pay cash when it
-                arrives.
-              </p>
-              <a href="#main" className="btn btn-light">
-                Shop the collection
-              </a>
-            </div>
-            <PetalMark className="hero-mark" fill="#7A2840" inner="#E9B9C3" bud="#D8B878" />
-          </section>
+          {!catalog && !loadError && <div className="looks looks-loading" aria-busy="true" />}
+          {looks.length > 0 && (
+            <LookStage
+              looks={looks}
+              onSelect={(item) => openProduct(item.product.key, item.color)}
+              onAdd={(v) => {
+                addToBag(v, 1);
+                setBagOpen(true);
+              }}
+            />
+          )}
 
           <ul className="promises" aria-label="How ordering works">
             <li>
@@ -415,7 +381,10 @@ export function ShopApp() {
 
           <main id="main" className="catalog">
             <div className="catalog-head">
-              <h2>The collection</h2>
+              <div>
+                <p className="eyebrow">The rail</p>
+                <h2>Shop all</h2>
+              </div>
               {categories.length > 2 && (
                 <div className="chips" role="tablist" aria-label="Categories">
                   {categories.map((c) => (
@@ -513,6 +482,7 @@ export function ShopApp() {
           <ProductDetail
             key={openProductData.key}
             product={openProductData}
+            initialColor={openColor}
             bagQtyOf={(id) => bag.find((l) => l.variantId === id)?.qty ?? 0}
             whatsapp={wa}
             fit={fit}
@@ -570,6 +540,139 @@ export function ShopApp() {
 }
 
 // ---------------------------------------------------------------------------
+// Looks stage: a styled look on the form, every piece of it ready to shop.
+// ---------------------------------------------------------------------------
+function LookFigure({ look, eager }: { look: Look; eager?: boolean }) {
+  const lead = look.items[0];
+  const v = lead.variants.find(hasModel) ?? lead.variants.find((x) => x.imageVersion) ?? lead.variants[0];
+  if (hasModel(v) || v.imageVersion) {
+    return (
+      <div className="look-photo">
+        <ProductImage variant={v} name={lead.product.name} category={lead.product.category} eager={eager} onModel={hasModel(v)} />
+      </div>
+    );
+  }
+  return (
+    <DressForm
+      className="look-form"
+      category={lead.product.category}
+      name={lead.product.name}
+      color={lead.color}
+      label={`${look.title}: ${lead.product.name} in ${lead.color} on a dress form (sample picture)`}
+    />
+  );
+}
+
+function LookStage({ looks, onSelect, onAdd }: {
+  looks: Look[];
+  onSelect: (item: LookItem) => void;
+  onAdd: (v: ShopVariant) => void;
+}) {
+  const [idx, setIdx] = useState(0);
+  const n = looks.length;
+  const i = Math.min(idx, n - 1);
+  const go = (d: number) => setIdx((x) => (Math.min(x, n - 1) + d + n) % n);
+  const look = looks[i];
+  const prev = looks[(i - 1 + n) % n];
+  const next = looks[(i + 1) % n];
+  const touchX = useRef<number | null>(null);
+  const pad = (k: number) => String(k).padStart(2, '0');
+
+  return (
+    <section
+      id="looks"
+      className="looks"
+      aria-roledescription="carousel"
+      aria-label="Shop the look"
+      onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
+      onTouchEnd={(e) => {
+        if (touchX.current === null) return;
+        const dx = e.changedTouches[0].clientX - touchX.current;
+        touchX.current = null;
+        if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1);
+      }}
+    >
+      <div className="look-stage">
+        <div className="look-figures">
+          {n > 1 && (
+            <button type="button" className="look-side prev" onClick={() => go(-1)} aria-label={`Previous look: ${prev.title}`}>
+              <LookFigure look={prev} />
+            </button>
+          )}
+          <div className="look-main" key={look.id}>
+            <LookFigure look={look} eager />
+          </div>
+          {n > 1 && (
+            <button type="button" className="look-side next" onClick={() => go(1)} aria-label={`Next look: ${next.title}`}>
+              <LookFigure look={next} />
+            </button>
+          )}
+        </div>
+        {n > 1 && (
+          <div className="look-nav">
+            <button type="button" className="look-arrow" onClick={() => go(-1)} aria-label="Previous look">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+            </button>
+            <div className="look-dots">
+              {looks.map((l, k) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  className={`look-dot ${k === i ? 'on' : ''}`}
+                  aria-label={`Look ${k + 1}: ${l.title}`}
+                  aria-current={k === i}
+                  onClick={() => setIdx(k)}
+                />
+              ))}
+            </div>
+            <button type="button" className="look-arrow" onClick={() => go(1)} aria-label="Next look">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="look-info" key={`info-${look.id}`} aria-live="polite">
+        <p className="look-count">
+          Look {pad(i + 1)} <span>/</span> {pad(n)}
+        </p>
+        <h1 className="look-title">{look.title}</h1>
+        <p className="look-line">{look.line}</p>
+        <ul className="rail" aria-label={`Pieces in ${look.title}`}>
+          {look.items.map((item) => {
+            const single = item.variants.length === 1 ? item.variants[0] : null;
+            const price = Math.min(...item.variants.map((v) => v.price));
+            return (
+              <li key={`${item.product.key}-${item.color}`} className="rail-item">
+                <button type="button" className="rail-pic" onClick={() => onSelect(item)} aria-label={`${item.product.name}, ${item.color}: see details`}>
+                  <ProductImage variant={item.variants[0]} name={item.product.name} category={item.product.category} />
+                </button>
+                <p className="rail-name">{item.product.name}</p>
+                <p className="rail-meta">
+                  {item.color} · {formatRs(price)}
+                </p>
+                {single ? (
+                  <button type="button" className="rail-btn" onClick={() => onAdd(single)}>
+                    Add to bag
+                  </button>
+                ) : (
+                  <button type="button" className="rail-btn" onClick={() => onSelect(item)}>
+                    Select size
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <a href="#main" className="look-all">
+          See everything on the rail
+        </a>
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
 function ProductCard({ product, onOpen }: { product: ShopProduct; onOpen: () => void }) {
   const cover =
     product.variants.find((v) => v.imageVersion && v.inStock) ?? product.variants.find((v) => v.imageVersion) ?? product.variants.find((v) => v.inStock) ?? product.variants[0];
@@ -579,7 +682,7 @@ function ProductCard({ product, onOpen }: { product: ShopProduct; onOpen: () => 
   return (
     <button type="button" className={`card ${inStock ? '' : 'sold'}`} onClick={onOpen}>
       <div className="card-img">
-        <ProductImage variant={cover} name={product.name} />
+        <ProductImage variant={cover} name={product.name} category={product.category} />
         {!inStock && <span className="badge">Sold out</span>}
       </div>
       <div className="card-body">
@@ -598,8 +701,9 @@ function ProductCard({ product, onOpen }: { product: ShopProduct; onOpen: () => 
   );
 }
 
-function ProductDetail({ product, onAdd, bagQtyOf, whatsapp, fit, onOpenFit }: {
+function ProductDetail({ product, initialColor, onAdd, bagQtyOf, whatsapp, fit, onOpenFit }: {
   product: ShopProduct;
+  initialColor?: string | null;
   onAdd: (v: ShopVariant, qty: number) => void;
   bagQtyOf: (variantId: number) => number;
   whatsapp: string;
@@ -607,8 +711,9 @@ function ProductDetail({ product, onAdd, bagQtyOf, whatsapp, fit, onOpenFit }: {
   onOpenFit: () => void;
 }) {
   const colors = [...new Set(product.variants.map((v) => v.color))];
-  const mine = product.variants.find((v) => v.inStock && isMySize(v.size, fit));
-  const firstAvailable = mine ?? product.variants.find((v) => v.inStock) ?? product.variants[0];
+  const inColor = initialColor ? product.variants.filter((v) => v.color === initialColor) : product.variants;
+  const mine = inColor.find((v) => v.inStock && isMySize(v.size, fit)) ?? product.variants.find((v) => v.inStock && isMySize(v.size, fit));
+  const firstAvailable = mine ?? inColor.find((v) => v.inStock) ?? product.variants.find((v) => v.inStock) ?? product.variants[0];
   const [color, setColor] = useState(firstAvailable.color);
   const sizes = product.variants.filter((v) => v.color === color);
   const [variantId, setVariantId] = useState<number | null>(
@@ -642,7 +747,7 @@ function ProductDetail({ product, onAdd, bagQtyOf, whatsapp, fit, onOpenFit }: {
     <div className="detail">
       <div className="detail-media">
         <div className="detail-img">
-          <ProductImage variant={shownVariant} name={product.name} eager onModel={onModel} angle={activeAngle} />
+          <ProductImage variant={shownVariant} name={product.name} category={product.category} eager onModel={onModel} angle={activeAngle} />
           {anglesHere.length > 1 && (
             <div className="angle-tabs" role="group" aria-label="View angle">
               {anglesHere.map((a) => (
@@ -783,7 +888,7 @@ function BagPanel({ lines, subTotal, deliveryFee, freeOver, onQty, onCheckout }:
         {lines.map((l) => (
           <li key={l.variantId} className="line">
             <div className="line-img">
-              <ProductImage variant={l.variant} name={l.product.name} />
+              <ProductImage variant={l.variant} name={l.product.name} category={l.product.category} />
             </div>
             <div className="line-info">
               <p className="line-name">{l.product.name}</p>
@@ -962,7 +1067,7 @@ function Checkout({ lines, subTotal, deliveryFee, open, onBack, onPlaced, onSold
             {lines.map((l) => (
               <li key={l.variantId} className="line">
                 <div className="line-img">
-                  <ProductImage variant={l.variant} name={l.product.name} />
+                  <ProductImage variant={l.variant} name={l.product.name} category={l.product.category} />
                 </div>
                 <div className="line-info">
                   <p className="line-name">{l.product.name}</p>
